@@ -81,11 +81,12 @@ function mapRowToItem(row: any): SavedItem {
 export async function getCurrentSupabaseUser(): Promise<SupabaseUserInfo | null> {
   const client = getSupabaseClient();
   if (!client) return null;
-  const { data } = await client.auth.getUser();
-  if (!data.user) return null;
+  const { data } = await client.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return null;
   return {
-    id: data.user.id,
-    email: data.user.email || "",
+    id: user.id,
+    email: user.email || "",
   };
 }
 
