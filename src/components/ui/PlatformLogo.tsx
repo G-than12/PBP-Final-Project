@@ -306,6 +306,19 @@ export function PlatformLogo({ platform = "Web", size = 24, style }: PlatformLog
     );
   }
 
+  if (norm.includes("chrome")) {
+    return (
+      <LogoFrame size={size} bg="#FFFFFF" style={style}>
+        <Rect x="0.8" y="0.8" width="22.4" height="22.4" rx="5.2" fill="none" stroke="#000000" strokeWidth="1.4" />
+        <Path d="M4.91 7.31 A8.5 8.5 0 0 1 19.6 8.2 L12 8.2 L12 12 L8.71 13.9 Z" fill="#EA4335" />
+        <Path d="M19.6 8.2 A8.5 8.5 0 0 1 11.48 20.48 L15.29 13.9 L12 12 L12 8.2 Z" fill="#FBBC04" />
+        <Path d="M11.48 20.48 A8.5 8.5 0 0 1 4.91 7.31 L8.71 13.9 L12 12 L15.29 13.9 Z" fill="#34A853" />
+        <Circle cx="12" cy="12" r="4.1" fill="#FFFFFF" />
+        <Circle cx="12" cy="12" r="3.0" fill="#1A73E8" />
+      </LogoFrame>
+    );
+  }
+
   if (norm.includes("wikipedia")) {
     return (
       <LogoFrame size={size} bg="#000000" style={style}>
