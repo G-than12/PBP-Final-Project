@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -10,6 +10,25 @@ import { useSimpanInStore } from "../src/store/useSimpanInStore";
 export default function RootLayout() {
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const styleId = "simpanin-web-input-fix";
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement("style");
+    style.id = styleId;
+    style.textContent = `
+      input::-ms-reveal,
+      input::-ms-clear {
+        display: none !important;
+      }
+      input:focus,
+      textarea:focus {
+        outline: none !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }, []);
 
   return (
     <GestureHandlerRootView
@@ -42,13 +61,13 @@ export default function RootLayout() {
             <Stack.Screen name="home" options={{ animation: "fade", animationDuration: 220 }} />
             <Stack.Screen name="search" options={{ animation: "fade_from_bottom", animationDuration: 260 }} />
             <Stack.Screen name="focus" options={{ animation: "slide_from_bottom", animationDuration: 300 }} />
-            <Stack.Screen name="collection/[id]" options={{ animation: "default", animationDuration: 280 }} />
-            <Stack.Screen name="link/[id]" options={{ animation: "default", animationDuration: 280 }} />
-            <Stack.Screen name="calendar" options={{ animation: "default", animationDuration: 280 }} />
-            <Stack.Screen name="settings/index" options={{ animation: "default", animationDuration: 260 }} />
-            <Stack.Screen name="settings/cloud-sync" options={{ animation: "default", animationDuration: 260 }} />
-            <Stack.Screen name="settings/backup" options={{ animation: "default", animationDuration: 260 }} />
-            <Stack.Screen name="settings/guide" options={{ animation: "default", animationDuration: 260 }} />
+            <Stack.Screen name="collection/[id]" options={{ animation: "slide_from_right", animationDuration: 280 }} />
+            <Stack.Screen name="link/[id]" options={{ animation: "slide_from_right", animationDuration: 280 }} />
+            <Stack.Screen name="calendar" options={{ animation: "slide_from_right", animationDuration: 280 }} />
+            <Stack.Screen name="settings/index" options={{ animation: "slide_from_right", animationDuration: 260 }} />
+            <Stack.Screen name="settings/cloud-sync" options={{ animation: "slide_from_right", animationDuration: 260 }} />
+            <Stack.Screen name="settings/backup" options={{ animation: "slide_from_right", animationDuration: 260 }} />
+            <Stack.Screen name="settings/guide" options={{ animation: "slide_from_right", animationDuration: 260 }} />
           </Stack>
         </View>
       </SafeAreaProvider>
