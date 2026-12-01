@@ -28,6 +28,7 @@ import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
 import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
+import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 import { isSupabaseConfigured } from "../../src/lib/supabase";
 import {
@@ -131,6 +132,7 @@ export default function CloudSyncScreen() {
       edges={["top"]}
       style={[styles.container, { backgroundColor: theme.background }]}
     >
+      <ScreenEntrance>
       {/* Top App Bar */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
@@ -358,6 +360,7 @@ export default function CloudSyncScreen() {
           </Text>
         </View>
       </ScrollView>
+      </ScreenEntrance>
     </SafeAreaView>
   );
 }
