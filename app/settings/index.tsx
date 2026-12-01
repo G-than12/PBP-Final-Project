@@ -42,6 +42,7 @@ import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
+import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 import {
   requestNotificationPermission,
@@ -76,13 +77,25 @@ export default function SettingsMainScreen() {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [accountUser, setAccountUser] = useState<SupabaseUserInfo | null>(null);
+  const [isCheckingAccount, setIsCheckingAccount] = useState(true);
   const setCloudSync = useSimpanInStore((state) => state.setCloudSync);
 
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       getCurrentSupabaseUser()
-        .then((u) => setAccountUser(u))
-        .catch(() => setAccountUser(null));
+        .then((u) => {
+          if (active) setAccountUser(u);
+        })
+        .catch(() => {
+          if (active) setAccountUser(null);
+        })
+        .finally(() => {
+          if (active) setIsCheckingAccount(false);
+        });
+      return () => {
+        active = false;
+      };
     }, [])
   );
 
@@ -154,6 +167,7 @@ export default function SettingsMainScreen() {
       edges={["top"]}
       style={[styles.container, { backgroundColor: theme.background }]}
     >
+      <ScreenEntrance>
       {/* Top App Bar */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
@@ -204,7 +218,7 @@ export default function SettingsMainScreen() {
                   <UserCheck size={20} color="#000000" />
                 </View>
                 <View style={styles.rowTextCol}>
-                  <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={1}>
+                  <Text style={[styles.rowTitle, styles.emailTitle, { color: theme.text }]}>
                     {accountUser.email}
                   </Text>
                   <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
@@ -219,6 +233,22 @@ export default function SettingsMainScreen() {
                 <LogOut size={14} color="#EF4444" />
                 <Text style={styles.accountLogoutText}>Keluar</Text>
               </TouchableOpacity>
+            </NeoCard>
+          ) : isCheckingAccount ? (
+            <NeoCard color={theme.card} style={styles.settingRowCard}>
+              <View style={styles.rowLeft}>
+                <View style={[styles.iconBox, { backgroundColor: "#E5E7EB" }]}>
+                  <UserCheck size={20} color="#000000" />
+                </View>
+                <View style={styles.rowTextCol}>
+                  <Text style={[styles.rowTitle, { color: theme.text }]}>
+                    Memeriksa akun...
+                  </Text>
+                  <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
+                    Memuat status sesi cloud
+                  </Text>
+                </View>
+              </View>
             </NeoCard>
           ) : (
             <TouchableOpacity
@@ -595,6 +625,7 @@ export default function SettingsMainScreen() {
           </Text>
         </View>
       </ScrollView>
+      </ScreenEntrance>
 
 
 
@@ -760,10 +791,15 @@ const styles = StyleSheet.create({
   },
   rowTextCol: {
     flex: 1,
+    minWidth: 0,
   },
   rowTitle: {
     fontSize: 14,
     fontWeight: "800",
+  },
+  emailTitle: {
+    fontSize: 13.5,
+    flexShrink: 1,
   },
   rowSubtitle: {
     fontSize: 12,
