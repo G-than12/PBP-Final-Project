@@ -57,6 +57,7 @@ import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ShareCollectionSheet } from "../../src/components/sheets/ShareCollectionSheet";
 import { ShareGuideModal } from "../../src/components/sheets/ShareGuideModal";
+import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 
 export default function CollectionScreen() {
@@ -94,11 +95,11 @@ export default function CollectionScreen() {
     listAnim.setValue(0);
     Animated.spring(listAnim, {
       toValue: 1,
-      tension: 80,
-      friction: 7,
-      useNativeDriver: true,
+      tension: 82,
+      friction: 8,
+      useNativeDriver: Platform.OS !== "web",
     }).start();
-  }, [id, filterType, sortOption]);
+  }, [id, filterType, sortOption, listAnim]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [sortMenuPos, setSortMenuPos] = useState({ top: 0, right: 0 });
   const sortBtnRef = useRef<View>(null);
@@ -117,7 +118,7 @@ export default function CollectionScreen() {
         (x: number, y: number, width: number, height: number) => {
           setPos({
             top: Math.max(50, y + height + 6),
-            right: Math.max(16, SCREEN_WIDTH - (x + width)),
+            right: Math.max(16, Dimensions.get("window").width - (x + width)),
           });
           setVisible(true);
         }
@@ -231,6 +232,7 @@ export default function CollectionScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: theme.background }]}>
+      <ScreenEntrance triggerKey={id}>
       {/* Top Header matching Figma collection-header */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
@@ -613,6 +615,7 @@ export default function CollectionScreen() {
           </Animated.View>
         )}
       </ScrollView>
+      </ScreenEntrance>
 
       {/* Floating Action Button (FAB) */}
       <TouchableOpacity
