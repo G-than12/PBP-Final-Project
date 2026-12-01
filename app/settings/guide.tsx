@@ -28,6 +28,7 @@ import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { PlatformLogo } from "../../src/components/ui/PlatformLogo";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
+import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 
 const TUTORIAL_STEPS = [
@@ -106,6 +107,7 @@ export default function GuideScreen() {
       edges={["top"]}
       style={[styles.container, { backgroundColor: theme.background }]}
     >
+      <ScreenEntrance>
       {/* Top App Bar */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
@@ -251,6 +253,7 @@ export default function GuideScreen() {
           </Text>
         </View>
       </ScrollView>
+      </ScreenEntrance>
 
       {/* Save Link Sheet Trigger */}
       <SaveLinkSheet
