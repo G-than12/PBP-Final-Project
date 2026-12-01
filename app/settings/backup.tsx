@@ -27,6 +27,7 @@ import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
 import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
+import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { exportBackup, importBackup } from "../../src/utils/backupManager";
 import { safeBack } from "../../src/utils/navigation";
 
@@ -93,6 +94,7 @@ export default function BackupScreen() {
       edges={["top"]}
       style={[styles.container, { backgroundColor: theme.background }]}
     >
+      <ScreenEntrance>
       {/* Top App Bar */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
@@ -262,6 +264,7 @@ export default function BackupScreen() {
           </Text>
         </View>
       </ScrollView>
+      </ScreenEntrance>
     </SafeAreaView>
   );
 }
