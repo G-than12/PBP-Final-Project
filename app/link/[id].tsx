@@ -34,6 +34,7 @@ import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { SavedItem } from "../../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoButton } from "../../src/components/ui/NeoButton";
+import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
 import { LinkThumbnail } from "../../src/components/ui/LinkThumbnail";
 import { PlatformLogo } from "../../src/components/ui/PlatformLogo";
@@ -310,6 +311,7 @@ export default function LinkDetailScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: isDark ? theme.background : "#111111" }]}>
+      <ScreenEntrance triggerKey={currentItem.id}>
       <ScrollView
         key={isDark ? "dark" : "light"}
         showsVerticalScrollIndicator={false}
@@ -879,6 +881,7 @@ export default function LinkDetailScreen() {
           </View>
         </View>
       </ScrollView>
+      </ScreenEntrance>
 
       {/* Move Collection Sheet */}
       <MoveCollectionSheet
