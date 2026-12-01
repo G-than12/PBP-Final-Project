@@ -1,12 +1,14 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Alert,
-  Image,
-  Dimensions,
+  Animated,
+  PanResponder,
+  Easing,
+  Platform,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -21,11 +23,28 @@ import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { safeBack } from "../src/utils/navigation";
 import { resolveItemPlatform } from "../src/utils/metadataParser";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-
 function toLocalDateKey(ts: number): string {
   const d = new Date(ts);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function buildFocusSessionIds<
+  T extends { id: string; collectionId: string; createdAt?: number; deadline?: number | null; isReviewed: boolean }
+>(items: T[], collectionId?: string, dateKey?: string): string[] {
+  let pool = [...items];
+  if (collectionId) {
+    pool = pool.filter((i) => i.collectionId === collectionId);
+  }
+  if (dateKey) {
+    pool = pool.filter(
+      (i) =>
+        (i.createdAt && toLocalDateKey(i.createdAt) === dateKey) ||
+        (i.deadline && toLocalDateKey(i.deadline) === dateKey)
+    );
+  }
+  const unreviewed = pool.filter((i) => !i.isReviewed);
+  const chosen = unreviewed.length > 0 ? unreviewed : pool;
+  return chosen.map((i) => i.id);
 }
 
 export default function FocusModeScreen() {
@@ -40,25 +59,134 @@ export default function FocusModeScreen() {
   const toggleReviewed = useSimpanInStore((state) => state.toggleReviewed);
   const markLinksReviewed = useSimpanInStore((state) => state.markLinksReviewed);
 
-  // Review queue: prioritizes unreviewed links (filtered by collectionId or dateKey across all collections)
+  // Snapshot antrean sesi Mode Fokus sekali saat masuk (atau saat filter berubah)
+  // agar menandai item sebagai ditinjau tidak memicu fallback ke seluruh koleksi di tengah sesi.
+  const [sessionIds, setSessionIds] = useState<string[]>(() =>
+    buildFocusSessionIds(items, collectionId, dateKey)
+  );
+  const prevFilterRef = useRef(`${collectionId ?? ""}::${dateKey ?? ""}`);
+
+  useEffect(() => {
+    const key = `${collectionId ?? ""}::${dateKey ?? ""}`;
+    if (prevFilterRef.current !== key) {
+      prevFilterRef.current = key;
+      setSessionIds(buildFocusSessionIds(items, collectionId, dateKey));
+      setCurrentIndex(0);
+      setReviewedIds([]);
+    }
+  }, [collectionId, dateKey, items]);
+
   const queue = useMemo(() => {
-    let pool = [...items];
-    if (collectionId) {
-      pool = pool.filter((i) => i.collectionId === collectionId);
-    }
-    if (dateKey) {
-      pool = pool.filter(
-        (i) =>
-          (i.createdAt && toLocalDateKey(i.createdAt) === dateKey) ||
-          (i.deadline && toLocalDateKey(i.deadline) === dateKey)
-      );
-    }
-    const unreviewed = pool.filter((i) => !i.isReviewed);
-    return unreviewed.length > 0 ? unreviewed : pool;
-  }, [items, collectionId, dateKey]);
+    const byId = new Map(items.map((i) => [i.id, i]));
+    return sessionIds
+      .map((id) => byId.get(id))
+      .filter((i): i is (typeof items)[number] => Boolean(i));
+  }, [sessionIds, items]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [reviewedIds, setReviewedIds] = useState<string[]>([]);
+
+  const panX = useRef(new Animated.Value(0)).current;
+  const enterAnim = useRef(new Animated.Value(1)).current;
+  const isAnimatingRef = useRef(false);
+  const currentIndexRef = useRef(0);
+  const currentItemRef = useRef<(typeof queue)[number] | undefined>(undefined);
+  currentIndexRef.current = currentIndex;
+  currentItemRef.current = queue[currentIndex];
+
+  useEffect(() => {
+    panX.setValue(0);
+    enterAnim.setValue(0);
+    Animated.spring(enterAnim, {
+      toValue: 1,
+      tension: 95,
+      friction: 9,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [currentIndex, panX, enterAnim]);
+
+  const triggerNext = (direction: -1 | 1 = -1) => {
+    const activeItem = currentItemRef.current;
+    if (isAnimatingRef.current || !activeItem) return;
+    isAnimatingRef.current = true;
+    Haptics.selectionAsync();
+    if (!activeItem.isReviewed) {
+      toggleReviewed(activeItem.id);
+      setReviewedIds((prev) => [...prev, activeItem.id]);
+    }
+    Animated.timing(panX, {
+      toValue: direction * 420,
+      duration: 190,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    }).start(() => {
+      setCurrentIndex((i) => i + 1);
+      isAnimatingRef.current = false;
+    });
+  };
+
+  const triggerPrev = () => {
+    if (isAnimatingRef.current || currentIndexRef.current <= 0) return;
+    isAnimatingRef.current = true;
+    Haptics.selectionAsync();
+    Animated.timing(panX, {
+      toValue: 420,
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    }).start(() => {
+      setCurrentIndex((i) => Math.max(0, i - 1));
+      isAnimatingRef.current = false;
+    });
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        !isAnimatingRef.current &&
+        Math.abs(gesture.dx) > 8 &&
+        Math.abs(gesture.dx) > Math.abs(gesture.dy),
+      onPanResponderMove: (_, gesture) => {
+        if (currentIndexRef.current === 0 && gesture.dx > 0) {
+          // Kartu pertama tidak punya kartu sebelumnya: beri efek tahan (rubber-band)
+          panX.setValue(gesture.dx * 0.22);
+          return;
+        }
+        panX.setValue(gesture.dx);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dx < -85 || gesture.vx < -0.55) {
+          triggerNext(-1);
+        } else if (
+          currentIndexRef.current > 0 &&
+          (gesture.dx > 85 || gesture.vx > 0.55)
+        ) {
+          triggerPrev();
+        } else {
+          Animated.spring(panX, {
+            toValue: 0,
+            tension: 110,
+            friction: 8,
+            useNativeDriver: Platform.OS !== "web",
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(panX, {
+          toValue: 0,
+          tension: 110,
+          friction: 8,
+          useNativeDriver: Platform.OS !== "web",
+        }).start();
+      },
+    })
+  ).current;
+
+  const dragProgress = panX.interpolate({
+    inputRange: [-220, 0, 220],
+    outputRange: [1, 0, 1],
+    extrapolate: "clamp",
+  });
 
   if (queue.length === 0) {
     return (
@@ -110,6 +238,67 @@ export default function FocusModeScreen() {
   const nextItem = currentIndex < queue.length - 1 ? queue[currentIndex + 1] : null;
   const collection =
     collections.find((c) => c.id === currentItem.collectionId) || collections[0];
+  const nextCollection = nextItem
+    ? collections.find((c) => c.id === nextItem.collectionId) || collections[0]
+    : null;
+
+  const renderCardBody = (
+    item: (typeof queue)[number],
+    col: (typeof collections)[number]
+  ) => {
+    const itemAuthor = item.author || item.source || "SimpanIn";
+    const itemCategory = col?.name || "Utama";
+    return (
+      <>
+        <View style={styles.platformRow}>
+          <PlatformLogo
+            platform={resolveItemPlatform(item.source, item.url)}
+            size={24}
+          />
+          <Text style={styles.platformName}>
+            {resolveItemPlatform(item.source, item.url)}
+          </Text>
+        </View>
+
+        <View style={styles.thumbnailContainer}>
+          <LinkThumbnail
+            image={item.image}
+            tags={item.tags}
+            symbolSize="md"
+            style={StyleSheet.absoluteFill}
+          />
+
+          <View style={styles.collectionPill}>
+            <View
+              style={[
+                styles.collectionColorBox,
+                { backgroundColor: col?.color || "#F7CB54" },
+              ]}
+            />
+            <Text style={styles.collectionPillText}>{itemCategory}</Text>
+          </View>
+        </View>
+
+        <View style={styles.cardContent}>
+          <Text
+            style={styles.cardTitle}
+            numberOfLines={2}
+            ellipsizeMode="tail"
+          >
+            {item.title}
+          </Text>
+
+          <Text
+            style={styles.cardSubtitle}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {`By ${itemAuthor} | ${itemCategory}`}
+          </Text>
+        </View>
+      </>
+    );
+  };
 
   const handleOpenLink = async () => {
     Haptics.selectionAsync();
@@ -129,21 +318,8 @@ export default function FocusModeScreen() {
     }
   };
 
-  const handleNext = () => {
-    Haptics.selectionAsync();
-    if (!currentItem.isReviewed) {
-      toggleReviewed(currentItem.id);
-      setReviewedIds((prev) => [...prev, currentItem.id]);
-    }
-    setCurrentIndex((i) => i + 1);
-  };
-
-  const handlePrev = () => {
-    if (currentIndex > 0) {
-      Haptics.selectionAsync();
-      setCurrentIndex((i) => i - 1);
-    }
-  };
+  const handleNext = () => triggerNext(-1);
+  const handlePrev = () => triggerPrev();
 
   const handleCardPress = () => {
     Haptics.selectionAsync();
@@ -205,67 +381,96 @@ export default function FocusModeScreen() {
 
       {/* Center Stack Card Section */}
       <View style={styles.stackWrapper}>
-        {/* Next Card Peek (Stacked Card Effect behind main card) */}
-        {nextItem ? (
-          <View style={styles.stackedCardBack}>
-            <View style={styles.stackedCardBackInner} />
-          </View>
+        {/* Next Card Peek (Real next post card behind main card) */}
+        {nextItem && nextCollection ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.stackedCardBack,
+              {
+                opacity: dragProgress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.85, 1],
+                }),
+                transform: [
+                  {
+                    scale: dragProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.94, 0.99],
+                    }),
+                  },
+                  {
+                    translateY: dragProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [12, 2],
+                    }),
+                  },
+                  {
+                    rotate: dragProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ["2deg", "0deg"],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <View style={styles.frontCard}>
+              {renderCardBody(nextItem, nextCollection)}
+            </View>
+          </Animated.View>
         ) : null}
 
         {/* Front Active Card matching Image 1 */}
-        <TouchableOpacity
-          activeOpacity={0.92}
-          onPress={handleCardPress}
-          style={styles.frontCard}
+        <Animated.View
+          {...panResponder.panHandlers}
+          style={[
+            styles.frontCardAnimatedWrap,
+            {
+              opacity: Animated.multiply(
+                enterAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.8, 1],
+                }),
+                panX.interpolate({
+                  inputRange: [-360, 0, 360],
+                  outputRange: [0.45, 1, 0.45],
+                  extrapolate: "clamp",
+                })
+              ),
+              transform: [
+                { translateX: panX },
+                {
+                  translateY: enterAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [14, 0],
+                  }),
+                },
+                {
+                  scale: enterAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.95, 1],
+                  }),
+                },
+                {
+                  rotate: panX.interpolate({
+                    inputRange: [-240, 0, 240],
+                    outputRange: ["-9deg", "0deg", "9deg"],
+                    extrapolate: "clamp",
+                  }),
+                },
+              ],
+            },
+          ]}
         >
-          {/* Card Top Row: Platform Icon + Name */}
-          <View style={styles.platformRow}>
-            <PlatformLogo platform={resolveItemPlatform(currentItem.source, currentItem.url)} size={24} />
-            <Text style={styles.platformName}>
-              {resolveItemPlatform(currentItem.source, currentItem.url)}
-            </Text>
-          </View>
-
-          {/* Media / Thumbnail Box */}
-          <View style={styles.thumbnailContainer}>
-            <LinkThumbnail
-              image={currentItem.image}
-              tags={currentItem.tags}
-              symbolSize="md"
-              style={StyleSheet.absoluteFill}
-            />
-
-            {/* Floating Collection Badge at bottom-left */}
-            <View style={styles.collectionPill}>
-              <View
-                style={[
-                  styles.collectionColorBox,
-                  { backgroundColor: collection.color || "#F7CB54" },
-                ]}
-              />
-              <Text style={styles.collectionPillText}>{collection.name}</Text>
-            </View>
-          </View>
-
-          {/* Highlights: Title (truncated, concise) and Subtitle */}
-          <View style={styles.cardContent}>
-            <Text
-              style={styles.cardTitle}
-              numberOfLines={2}
-              ellipsizeMode="tail"
-            >
-              {currentItem.title}
-            </Text>
-
-            <Text
-              style={styles.cardSubtitle}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {subtitleText}
-            </Text>
-          </View>
-        </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={handleCardPress}
+            style={styles.frontCard}
+          >
+            {renderCardBody(currentItem, collection)}
+          </TouchableOpacity>
+        </Animated.View>
       </View>
 
       {/* Bottom Controls matching reference */}
@@ -420,25 +625,16 @@ const styles = StyleSheet.create({
   },
   stackedCardBack: {
     position: "absolute",
-    width: SCREEN_WIDTH - 44,
-    height: 430,
-    borderRadius: 24,
-    backgroundColor: "#2A2927",
-    borderWidth: 1.5,
-    borderColor: "#3E3B36",
-    right: 14,
-    top: "50%",
-    marginTop: -215,
-    transform: [{ scaleY: 0.96 }],
+    left: 22,
+    right: 22,
     zIndex: 1,
   },
-  stackedCardBackInner: {
-    flex: 1,
-    borderRadius: 22,
-    backgroundColor: "#22211F",
+  frontCardAnimatedWrap: {
+    width: "100%",
+    zIndex: 2,
   },
   frontCard: {
-    width: SCREEN_WIDTH - 44,
+    width: "100%",
     backgroundColor: "#FFFFFF",
     borderRadius: 24,
     borderWidth: 2,
