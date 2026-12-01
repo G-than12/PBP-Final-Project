@@ -410,7 +410,6 @@ export default function HomeScreen() {
                   setSaveInitialUrl(detectedClipboard.url);
                   setIsIncomingShare(false);
                   setShowSaveSheet(true);
-                  dismissDetectedClipboard();
                 }}
               >
                 <Text style={styles.detectedSaveBtnText}>Simpan Link →</Text>
