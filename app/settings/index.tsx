@@ -47,7 +47,9 @@ import { safeBack } from "../../src/utils/navigation";
 import {
   requestNotificationPermission,
   cancelAllReminders,
+  scheduleUnreviewedReminder,
 } from "../../src/utils/notificationManager";
+import { rescheduleUpcomingDeadlineNotifications } from "../../src/services/cloudSyncCoordinator";
 
 export default function SettingsMainScreen() {
   const router = useRouter();
@@ -62,8 +64,14 @@ export default function SettingsMainScreen() {
   const notificationsEnabled = useSimpanInStore(
     (state) => state.settings.notificationsEnabled
   );
+  const lastBackupDate = useSimpanInStore(
+    (state) => state.settings.lastBackupDate
+  );
   const setNotificationsEnabled = useSimpanInStore(
     (state) => state.setNotificationsEnabled
+  );
+  const clearAllLocalReminderIds = useSimpanInStore(
+    (state) => state.clearAllLocalReminderIds
   );
   const collections = useSimpanInStore((state) => state.collections);
   const items = useSimpanInStore((state) => state.items);
@@ -130,6 +138,15 @@ export default function SettingsMainScreen() {
       const granted = await requestNotificationPermission();
       if (granted) {
         setNotificationsEnabled(true);
+        rescheduleUpcomingDeadlineNotifications({ promptPermission: false }).catch(
+          () => {}
+        );
+        if (unreviewedCount > 0) {
+          scheduleUnreviewedReminder(unreviewedCount, {
+            enabled: true,
+            promptPermission: false,
+          }).catch(() => {});
+        }
         Alert.alert(
           "Notifikasi Diaktifkan",
           "SimpanIn akan mengirimkan pengingat santai saat simpanan Anda menumpuk."
@@ -143,6 +160,7 @@ export default function SettingsMainScreen() {
     } else {
       setNotificationsEnabled(false);
       await cancelAllReminders();
+      clearAllLocalReminderIds();
     }
   };
 
@@ -487,7 +505,14 @@ export default function SettingsMainScreen() {
                     Cadangan & Pemulihan
                   </Text>
                   <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                    Ekspor dan impor data format JSON
+                    {lastBackupDate && Number.isFinite(Date.parse(lastBackupDate))
+                      ? `Terakhir: ${new Date(lastBackupDate).toLocaleString("id-ID", {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`
+                      : "Ekspor dan impor data format JSON"}
                   </Text>
                 </View>
               </View>

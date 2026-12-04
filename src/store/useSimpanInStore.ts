@@ -16,7 +16,15 @@ import {
   preserveFormattingDescription,
   stripSocialPlatformWrappers,
 } from "../utils/metadataParser";
-import { cancelDeadlineNotification } from "../utils/notificationManager";
+import {
+  cancelDeadlineNotification,
+  syncNotificationEnabledState,
+} from "../utils/notificationManager";
+import {
+  cacheThumbnailLocally,
+  clearAllCachedThumbnails,
+  deleteCachedThumbnail,
+} from "../utils/thumbnailCache";
 import {
   isValidParentChoice,
   sanitizeCollectionHierarchy,
@@ -31,6 +39,23 @@ import {
   recordTombstone,
   removeTombstone,
 } from "../utils/syncMerge";
+import {
+  BackupImportMode,
+  buildReplaceBackupDatabase,
+  mergeBackupDatabase,
+} from "../utils/backupMerge";
+
+export interface ImportDatabaseResult {
+  mode: BackupImportMode;
+  addedCollectionCount: number;
+  updatedCollectionCount: number;
+  skippedOlderCollectionCount: number;
+  addedItemCount: number;
+  updatedItemCount: number;
+  skippedOlderItemCount: number;
+  totalCollections: number;
+  totalItems: number;
+}
 
 const ssrSafeStorage: StateStorage = {
   getItem: async (name) => {
@@ -81,6 +106,7 @@ interface SimpanInStoreState {
   setHomeTitle: (title: [string, string]) => void;
   setCloudSync: (enabled: boolean) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
+  setLastBackupDate: (isoDate: string) => void;
   setSortOption: (option: SortOption) => void;
 
   // Collections (UNLIMITED)
@@ -128,7 +154,8 @@ interface SimpanInStoreState {
     collections?: Collection[];
     items?: SavedItem[];
     settings?: Partial<AppSettings>;
-  }) => void;
+    mode?: BackupImportMode;
+  }) => ImportDatabaseResult;
 
   // Cloud Sync Queue & Reconciliation
   recordQueueMutationResult: (
@@ -143,6 +170,10 @@ interface SimpanInStoreState {
         }
   ) => void;
   clearPendingSyncQueue: () => void;
+  setLocalReminderNotificationIds: (
+    updates: ReadonlyArray<{ id: string; reminderNotificationId: string | null }>
+  ) => void;
+  clearAllLocalReminderIds: () => void;
   applyCloudSyncResult: (payload: {
     collections: Collection[];
     items: SavedItem[];
@@ -246,9 +277,16 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
             settings: { ...state.settings, cloudSyncEnabled: enabled },
           })),
 
-        setNotificationsEnabled: (enabled) =>
+        setNotificationsEnabled: (enabled) => {
+          syncNotificationEnabledState(enabled);
           set((state) => ({
             settings: { ...state.settings, notificationsEnabled: enabled },
+          }));
+        },
+
+        setLastBackupDate: (isoDate) =>
+          set((state) => ({
+            settings: { ...state.settings, lastBackupDate: isoDate },
           })),
 
         setSortOption: (option) => set({ sortOption: option }),
@@ -455,6 +493,9 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
                 })
               : state.pendingSyncQueue,
           }));
+          if (newLink.image) {
+            cacheThumbnailLocally(newLink.image).catch(() => {});
+          }
           return newLink;
         },
 
@@ -486,6 +527,10 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
             ),
             touchedIds: [id],
           }));
+
+          if (cleanUpdates.image && cleanUpdates.image !== target.image) {
+            cacheThumbnailLocally(cleanUpdates.image).catch(() => {});
+          }
         },
 
         deleteLink: (id) => {
@@ -493,6 +538,11 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
           if (target?.reminderNotificationId) {
             cancelDeadlineNotification(target.reminderNotificationId);
           }
+          const shouldDeleteThumbFile =
+            Boolean(target?.image) &&
+            !get().items.some(
+              (other) => other.id !== id && other.image === target?.image
+            );
           set((state) => {
             const now = Date.now();
             return {
@@ -508,6 +558,9 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
                 : state.pendingSyncQueue,
             };
           });
+          if (shouldDeleteThumbFile && target?.image) {
+            deleteCachedThumbnail(target.image).catch(() => {});
+          }
         },
 
         togglePin: (id) => {
@@ -649,6 +702,7 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
               sortOption: "title",
             };
           });
+          clearAllCachedThumbnails().catch(() => {});
         },
 
         loadSampleDemoData: () => {
@@ -858,71 +912,137 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
         },
 
         importDatabase: (data) => {
+          const mode: BackupImportMode = data.mode ?? "merge";
+          let summary: ImportDatabaseResult = {
+            mode,
+            addedCollectionCount: 0,
+            updatedCollectionCount: 0,
+            skippedOlderCollectionCount: 0,
+            addedItemCount: 0,
+            updatedItemCount: 0,
+            skippedOlderItemCount: 0,
+            totalCollections: 0,
+            totalItems: 0,
+          };
+
           set((state) => {
             const now = Date.now();
-            let cols =
-              data.collections &&
-              Array.isArray(data.collections) &&
-              data.collections.length > 0
-                ? sanitizeCollectionHierarchy(data.collections)
-                : state.collections;
+            const backupCols = Array.isArray(data.collections)
+              ? data.collections
+              : [];
+            const backupItems = Array.isArray(data.items) ? data.items : [];
 
-            if (!cols.some((c) => c.id === SYSTEM_COLLECTION.id || c.isSystem)) {
-              cols = [SYSTEM_COLLECTION, ...cols];
+            const merged =
+              mode === "replace"
+                ? buildReplaceBackupDatabase({
+                    localCollections: state.collections,
+                    localItems: state.items,
+                    localDeletedCollections: state.deletedCollections,
+                    localDeletedItems: state.deletedItems,
+                    backupCollections: backupCols,
+                    backupItems,
+                    systemCollection: SYSTEM_COLLECTION,
+                    now,
+                  })
+                : mergeBackupDatabase({
+                    localCollections: state.collections,
+                    localItems: state.items,
+                    localDeletedCollections: state.deletedCollections,
+                    localDeletedItems: state.deletedItems,
+                    backupCollections: backupCols,
+                    backupItems,
+                    systemCollection: SYSTEM_COLLECTION,
+                    now,
+                  });
+
+            // Cancel any local scheduled reminder IDs that were removed or invalidated
+            const nextItemById = new Map(merged.items.map((it) => [it.id, it]));
+            for (const localItem of state.items) {
+              if (!localItem.reminderNotificationId) continue;
+              const nextItem = nextItemById.get(localItem.id);
+              if (
+                !nextItem ||
+                nextItem.reminderNotificationId !== localItem.reminderNotificationId
+              ) {
+                cancelDeadlineNotification(localItem.reminderNotificationId);
+              }
             }
 
-            cols = sanitizeCollectionHierarchy(cols).map((c) => ({
-              ...c,
-              updatedAt: Math.max(getEntityUpdatedAt(c), now),
-              deletedAt: null,
-            }));
+            // Preserve device-critical settings in merge mode; in replace mode apply safe preferences only
+            const nextSettings: AppSettings =
+              mode === "replace" && data.settings
+                ? {
+                    ...state.settings,
+                    ...(typeof data.settings.darkMode === "boolean"
+                      ? { darkMode: data.settings.darkMode }
+                      : {}),
+                    ...(Array.isArray(data.settings.homeTitle) &&
+                    data.settings.homeTitle.length === 2
+                      ? { homeTitle: data.settings.homeTitle }
+                      : {}),
+                    ...(typeof data.settings.autoExtractMetadata === "boolean"
+                      ? { autoExtractMetadata: data.settings.autoExtractMetadata }
+                      : {}),
+                  }
+                : state.settings;
 
-            const its =
-              data.items && Array.isArray(data.items)
-                ? data.items.map((it) => ({
-                    ...it,
-                    updatedAt: Math.max(getEntityUpdatedAt(it), now),
-                    deletedAt: null,
-                  }))
-                : state.items;
-
-            const settings = { ...state.settings, ...data.settings };
-            const importedColIds = new Set(cols.map((c) => c.id));
-            const importedItemIds = new Set(its.map((i) => i.id));
-
-            const nextDeletedCols = state.deletedCollections.filter(
-              (t) => !importedColIds.has(t.id)
-            );
-            const nextDeletedItems = state.deletedItems.filter(
-              (t) => !importedItemIds.has(t.id)
-            );
-
-            const nextQueue = settings.cloudSyncEnabled
-              ? enqueueSyncMutations(state.pendingSyncQueue, [
-                  ...cols.map((c) => ({
+            const queueMutations = nextSettings.cloudSyncEnabled
+              ? [
+                  ...merged.touchedCollectionIds.map((entityId) => ({
                     entityType: "collection" as const,
-                    entityId: c.id,
+                    entityId,
                     operation: "upsert" as const,
                     timestamp: now,
                   })),
-                  ...its.map((it) => ({
+                  ...merged.touchedItemIds.map((entityId) => ({
                     entityType: "item" as const,
-                    entityId: it.id,
+                    entityId,
                     operation: "upsert" as const,
                     timestamp: now,
                   })),
-                ])
-              : state.pendingSyncQueue;
+                  ...merged.deletedCollectionIds.map((entityId) => ({
+                    entityType: "collection" as const,
+                    entityId,
+                    operation: "delete" as const,
+                    timestamp: now,
+                  })),
+                  ...merged.deletedItemIds.map((entityId) => ({
+                    entityType: "item" as const,
+                    entityId,
+                    operation: "delete" as const,
+                    timestamp: now,
+                  })),
+                ]
+              : [];
+
+            const nextQueue =
+              queueMutations.length > 0
+                ? enqueueSyncMutations(state.pendingSyncQueue, queueMutations)
+                : state.pendingSyncQueue;
+
+            summary = {
+              mode,
+              addedCollectionCount: merged.addedCollectionCount,
+              updatedCollectionCount: merged.updatedCollectionCount,
+              skippedOlderCollectionCount: merged.skippedOlderCollectionCount,
+              addedItemCount: merged.addedItemCount,
+              updatedItemCount: merged.updatedItemCount,
+              skippedOlderItemCount: merged.skippedOlderItemCount,
+              totalCollections: merged.collections.length,
+              totalItems: merged.items.length,
+            };
 
             return {
-              collections: cols,
-              items: its,
-              deletedCollections: nextDeletedCols,
-              deletedItems: nextDeletedItems,
+              collections: merged.collections,
+              items: merged.items,
+              deletedCollections: merged.deletedCollections,
+              deletedItems: merged.deletedItems,
               pendingSyncQueue: nextQueue,
-              settings,
+              settings: nextSettings,
             };
           });
+
+          return summary;
         },
 
         recordQueueMutationResult: (key, result) => {
@@ -950,6 +1070,28 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
 
         clearPendingSyncQueue: () => {
           set({ pendingSyncQueue: [] });
+        },
+
+        setLocalReminderNotificationIds: (updates) => {
+          if (updates.length === 0) return;
+          const byId = new Map(updates.map((u) => [u.id, u.reminderNotificationId]));
+          set((state) => ({
+            items: state.items.map((it) =>
+              byId.has(it.id)
+                ? { ...it, reminderNotificationId: byId.get(it.id) ?? null }
+                : it
+            ),
+          }));
+        },
+
+        clearAllLocalReminderIds: () => {
+          set((state) => ({
+            items: state.items.map((it) =>
+              it.reminderNotificationId
+                ? { ...it, reminderNotificationId: null }
+                : it
+            ),
+          }));
         },
 
         applyCloudSyncResult: ({
@@ -1023,9 +1165,37 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
               const localItem = localItemMap.get(id);
               if (localItem) mergedItemMap.set(id, localItem);
             }
-            const finalItems = Array.from(mergedItemMap.values()).sort(
-              (a, b) => b.createdAt - a.createdAt
-            );
+            const finalItems = Array.from(mergedItemMap.values())
+              .map((mergedItem) => {
+                const localItem = localItemMap.get(mergedItem.id);
+                if (!localItem) return mergedItem;
+
+                const sameSchedule =
+                  localItem.deadline === mergedItem.deadline &&
+                  localItem.reminderTiming === mergedItem.reminderTiming &&
+                  localItem.customReminderTime === mergedItem.customReminderTime;
+
+                if (sameSchedule && localItem.reminderNotificationId) {
+                  return {
+                    ...mergedItem,
+                    reminderNotificationId: localItem.reminderNotificationId,
+                  };
+                }
+
+                if (!sameSchedule && localItem.reminderNotificationId) {
+                  cancelDeadlineNotification(localItem.reminderNotificationId);
+                }
+
+                return mergedItem;
+              })
+              .sort((a, b) => b.createdAt - a.createdAt);
+
+            const finalItemIdSet = new Set(finalItems.map((it) => it.id));
+            for (const localItem of state.items) {
+              if (!finalItemIdSet.has(localItem.id) && localItem.reminderNotificationId) {
+                cancelDeadlineNotification(localItem.reminderNotificationId);
+              }
+            }
 
             const localDelItemMap = new Map(
               state.deletedItems.map((t) => [t.id, t])
@@ -1060,6 +1230,9 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
       storage: createJSONStorage(() => ssrSafeStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {
+          syncNotificationEnabledState(
+            Boolean(state.settings?.notificationsEnabled)
+          );
           state.deletedCollections = Array.isArray(state.deletedCollections)
             ? state.deletedCollections
             : [];

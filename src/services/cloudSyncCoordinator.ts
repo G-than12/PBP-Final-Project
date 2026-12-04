@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppState, AppStateStatus, Platform } from "react-native";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 import { useSimpanInStore, SYSTEM_COLLECTION } from "../store/useSimpanInStore";
@@ -11,15 +11,166 @@ import {
   syncAllWithSupabase,
 } from "./supabaseSync";
 import {
+  AUTO_PULL_COOLDOWN_MS,
   getEarliestNextRetryAt,
   getReadySyncMutations,
+  shouldAutoPullCloudSync,
 } from "../utils/syncMerge";
+import {
+  cancelUnreviewedReminder,
+  scheduleDeadlineNotification,
+  scheduleUnreviewedReminder,
+} from "../utils/notificationManager";
+import { planUpcomingDeadlineReminders } from "../utils/reminderPlanner";
+import { cacheThumbnailLocally } from "../utils/thumbnailCache";
+import { isVolatileCdnImageUrl, shouldMirrorThumbnailUrl } from "../utils/thumbnailUrl";
+import {
+  deleteThumbnailFromSupabaseStorage,
+  mirrorThumbnailToSupabaseStorage,
+} from "./thumbnailStorage";
 
 let activeFlushPromise: Promise<void> | null = null;
 let activeFullSyncPromise: Promise<{
   collectionsCount: number;
   itemsCount: number;
 }> | null = null;
+let activeMirrorPromise: Promise<void> | null = null;
+let activeReschedulePromise: Promise<number> | null = null;
+let lastAutoPullAttemptAt: number | null = null;
+const MIRROR_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
+const recentMirrorAttempts = new Map<string, number>();
+
+function isAppForegroundActive(): boolean {
+  if (Platform.OS === "web" && typeof document !== "undefined") {
+    if (document.visibilityState === "hidden") return false;
+  }
+  if (Platform.OS === "web" && typeof navigator !== "undefined") {
+    if (navigator.onLine === false) return false;
+  }
+  return Platform.OS === "web" || AppState.currentState === "active";
+}
+
+/**
+ * Schedules local OS deadline notifications on native for upcoming items
+ * missing a local `reminderNotificationId` (for instance, synced onto a new device
+ * or after re-enabling notifications in Settings).
+ */
+export async function rescheduleUpcomingDeadlineNotifications(options?: {
+  force?: boolean;
+  promptPermission?: boolean;
+}): Promise<number> {
+  if (Platform.OS === "web") return 0;
+  if (activeReschedulePromise) return activeReschedulePromise;
+
+  activeReschedulePromise = (async () => {
+    const state = useSimpanInStore.getState();
+    if (!state.settings.notificationsEnabled) return 0;
+
+    const planned = planUpcomingDeadlineReminders(state.items, Date.now(), {
+      force: options?.force,
+    });
+    if (planned.length === 0) return 0;
+
+    const scheduledUpdates: Array<{
+      id: string;
+      reminderNotificationId: string | null;
+    }> = [];
+
+    for (const entry of planned) {
+      const notifId = await scheduleDeadlineNotification({
+        itemId: entry.itemId,
+        title: entry.title,
+        deadlineTimestamp: entry.deadlineTimestamp,
+        reminderTimestamp: entry.reminderTimestamp,
+        timing: entry.timing,
+        enabled: true,
+        promptPermission: Boolean(options?.promptPermission),
+      });
+      if (notifId) {
+        scheduledUpdates.push({
+          id: entry.itemId,
+          reminderNotificationId: notifId,
+        });
+      }
+    }
+
+    if (scheduledUpdates.length > 0) {
+      useSimpanInStore
+        .getState()
+        .setLocalReminderNotificationIds(scheduledUpdates);
+    }
+    return scheduledUpdates.length;
+  })()
+    .catch(() => 0)
+    .finally(() => {
+      activeReschedulePromise = null;
+    });
+
+  return activeReschedulePromise;
+}
+
+export async function warmAndMirrorItemThumbnails(): Promise<void> {
+  if (activeMirrorPromise) return activeMirrorPromise;
+
+  activeMirrorPromise = (async () => {
+    const state = useSimpanInStore.getState();
+    const items = state.items;
+    if (items.length === 0) return;
+
+    // 1. Always pre-cache external thumbnails locally on native so they survive offline & CDN expiry
+    if (Platform.OS !== "web") {
+      for (const item of items) {
+        if (item.image) {
+          await cacheThumbnailLocally(item.image).catch(() => {});
+        }
+      }
+    }
+
+    // 2. When Cloud Sync is enabled & user signed in, mirror volatile CDN thumbnails to Supabase Storage
+    if (!isSupabaseConfigured || !state.settings.cloudSyncEnabled) return;
+    const userId = await getActiveSyncUserId();
+    if (!userId) return;
+
+    const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || "";
+    const now = Date.now();
+    const candidates = items
+      .filter((item) => {
+        if (!shouldMirrorThumbnailUrl(item.image, supabaseUrl)) return false;
+        const key = `${item.id}::${item.image}`;
+        const lastAttempt = recentMirrorAttempts.get(key) || 0;
+        return now - lastAttempt >= MIRROR_RETRY_COOLDOWN_MS;
+      })
+      .sort((a, b) => {
+        const aVol = isVolatileCdnImageUrl(a.image) ? 0 : 1;
+        const bVol = isVolatileCdnImageUrl(b.image) ? 0 : 1;
+        return aVol - bVol;
+      });
+
+    for (const item of candidates) {
+      const latestState = useSimpanInStore.getState();
+      if (!latestState.settings.cloudSyncEnabled) break;
+      const sourceUrl = item.image;
+      if (!sourceUrl) continue;
+
+      recentMirrorAttempts.set(`${item.id}::${sourceUrl}`, Date.now());
+      const publicUrl = await mirrorThumbnailToSupabaseStorage(item.id, sourceUrl);
+      if (!publicUrl) continue;
+
+      const currentItem = useSimpanInStore
+        .getState()
+        .items.find((i) => i.id === item.id);
+      if (currentItem && currentItem.image === sourceUrl) {
+        useSimpanInStore.getState().updateLink(item.id, { image: publicUrl });
+      }
+    }
+  })()
+    .catch(() => {})
+    .finally(() => {
+      activeMirrorPromise = null;
+    });
+
+  return activeMirrorPromise;
+}
 
 /**
  * Flushes any due mutations in `pendingSyncQueue` against Supabase,
@@ -100,6 +251,7 @@ export async function flushPendingSyncQueue(forceAll = false): Promise<void> {
               mutation.entityId,
               tomb?.deletedAt ?? mutation.timestamp
             );
+            deleteThumbnailFromSupabaseStorage(mutation.entityId).catch(() => {});
           }
         }
 
@@ -141,6 +293,7 @@ export async function runFullCloudSync(options?: {
 
   activeFullSyncPromise = (async () => {
     const syncStartedAt = Date.now();
+    lastAutoPullAttemptAt = syncStartedAt;
     const state = useSimpanInStore.getState();
 
     const effectiveSettings = options?.enableCloudSync
@@ -182,6 +335,10 @@ export async function runFullCloudSync(options?: {
     });
 
     const latest = useSimpanInStore.getState();
+    warmAndMirrorItemThumbnails().catch(() => {});
+    rescheduleUpcomingDeadlineNotifications({ promptPermission: false }).catch(
+      () => {}
+    );
     return {
       collectionsCount: latest.collections.length,
       itemsCount: latest.items.length,
@@ -194,6 +351,46 @@ export async function runFullCloudSync(options?: {
 }
 
 /**
+ * Triggers a bidirectional cloud pull/sync automatically when the app is active,
+ * signed in, cloud sync is enabled, and the cooldown interval has elapsed.
+ */
+export async function maybeAutoPullCloudSync(options?: {
+  force?: boolean;
+}): Promise<boolean> {
+  if (activeFullSyncPromise) {
+    return false;
+  }
+
+  const state = useSimpanInStore.getState();
+  const now = Date.now();
+  const allowed = shouldAutoPullCloudSync({
+    isConfigured: isSupabaseConfigured,
+    isOnboarded: state.isOnboarded,
+    cloudSyncEnabled: state.settings.cloudSyncEnabled,
+    isAppActive: isAppForegroundActive(),
+    now,
+    lastCloudSyncAt: state.settings.lastCloudSyncAt ?? null,
+    lastAutoPullAttemptAt,
+    cooldownMs: AUTO_PULL_COOLDOWN_MS,
+    force: options?.force,
+  });
+
+  if (!allowed) {
+    return false;
+  }
+
+  const userId = await getActiveSyncUserId();
+  if (!userId) {
+    return false;
+  }
+
+  lastAutoPullAttemptAt = Date.now();
+  await flushPendingSyncQueue(true).catch(() => {});
+  await runFullCloudSync();
+  return true;
+}
+
+/**
  * Mounts inside RootLayout to process the offline retry queue automatically
  * whenever new mutations arrive, backoff elapses, app resumes, auth refreshes, or web regains connectivity.
  */
@@ -201,8 +398,48 @@ export function useCloudSyncLifecycle(): void {
   const cloudSyncEnabled = useSimpanInStore(
     (state) => state.settings.cloudSyncEnabled
   );
+  const notificationsEnabled = useSimpanInStore(
+    (state) => state.settings.notificationsEnabled
+  );
   const isOnboarded = useSimpanInStore((state) => state.isOnboarded);
   const pendingSyncQueue = useSimpanInStore((state) => state.pendingSyncQueue);
+  const items = useSimpanInStore((state) => state.items);
+  const lastUnreviewedCountRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOnboarded || items.length === 0) return;
+    const timer = setTimeout(() => {
+      warmAndMirrorItemThumbnails().catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [isOnboarded, cloudSyncEnabled, items]);
+
+  useEffect(() => {
+    if (Platform.OS === "web" || !isOnboarded) return;
+    if (!notificationsEnabled) {
+      if (lastUnreviewedCountRef.current !== 0) {
+        lastUnreviewedCountRef.current = 0;
+        cancelUnreviewedReminder().catch(() => {});
+      }
+      return;
+    }
+
+    const unreviewedCount = items.filter((i) => !i.isReviewed).length;
+    const timer = setTimeout(() => {
+      rescheduleUpcomingDeadlineNotifications({ promptPermission: false }).catch(
+        () => {}
+      );
+      if (lastUnreviewedCountRef.current !== unreviewedCount) {
+        lastUnreviewedCountRef.current = unreviewedCount;
+        scheduleUnreviewedReminder(unreviewedCount, {
+          enabled: true,
+          promptPermission: false,
+        }).catch(() => {});
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [isOnboarded, notificationsEnabled, items]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !isOnboarded || !cloudSyncEnabled) return;
@@ -222,21 +459,51 @@ export function useCloudSyncLifecycle(): void {
   useEffect(() => {
     if (!isSupabaseConfigured || !isOnboarded || !cloudSyncEnabled) return;
 
+    const triggerActiveSync = (forcePull = false) => {
+      flushPendingSyncQueue(true).catch(() => {});
+      maybeAutoPullCloudSync({ force: forcePull }).catch(() => {});
+    };
+
+    const initialTimer = setTimeout(() => {
+      if (isAppForegroundActive()) {
+        triggerActiveSync(false);
+      }
+    }, 1000);
+
     const handleAppState = (nextState: AppStateStatus) => {
       if (nextState === "active") {
-        flushPendingSyncQueue(true).catch(() => {});
+        triggerActiveSync(false);
       }
     };
 
     const appStateSub = AppState.addEventListener("change", handleAppState);
 
+    const periodicPullTimer = setInterval(() => {
+      if (isAppForegroundActive()) {
+        flushPendingSyncQueue(false).catch(() => {});
+        maybeAutoPullCloudSync().catch(() => {});
+      }
+    }, AUTO_PULL_COOLDOWN_MS);
+
     let removeOnlineListener: (() => void) | null = null;
+    let removeVisibilityListener: (() => void) | null = null;
     if (Platform.OS === "web" && typeof window !== "undefined") {
       const handleOnline = () => {
-        flushPendingSyncQueue(true).catch(() => {});
+        triggerActiveSync(true);
       };
       window.addEventListener("online", handleOnline);
       removeOnlineListener = () => window.removeEventListener("online", handleOnline);
+
+      if (typeof document !== "undefined") {
+        const handleVisibility = () => {
+          if (document.visibilityState === "visible") {
+            triggerActiveSync(false);
+          }
+        };
+        document.addEventListener("visibilitychange", handleVisibility);
+        removeVisibilityListener = () =>
+          document.removeEventListener("visibilitychange", handleVisibility);
+      }
     }
 
     let unsubscribeAuth: (() => void) | null = null;
@@ -244,15 +511,18 @@ export function useCloudSyncLifecycle(): void {
     if (client) {
       const { data } = client.auth.onAuthStateChange((event) => {
         if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-          flushPendingSyncQueue(true).catch(() => {});
+          triggerActiveSync(false);
         }
       });
       unsubscribeAuth = () => data.subscription.unsubscribe();
     }
 
     return () => {
+      clearTimeout(initialTimer);
+      clearInterval(periodicPullTimer);
       appStateSub.remove();
       removeOnlineListener?.();
+      removeVisibilityListener?.();
       unsubscribeAuth?.();
     };
   }, [cloudSyncEnabled, isOnboarded]);
