@@ -2,9 +2,17 @@ import { Platform } from "react-native";
 import { create } from "zustand";
 import { persist, createJSONStorage, StateStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Collection, SavedItem, SortOption, AppSettings } from "../types/models";
+import {
+  Collection,
+  SavedItem,
+  SortOption,
+  AppSettings,
+  SyncTombstone,
+  PendingSyncMutation,
+} from "../types/models";
 import { FOLDER_COLORS } from "../constants/theme";
 import {
+  findDuplicateItemByUrl,
   preserveFormattingDescription,
   stripSocialPlatformWrappers,
 } from "../utils/metadataParser";
@@ -14,11 +22,15 @@ import {
   sanitizeCollectionHierarchy,
 } from "../utils/collectionHierarchy";
 import {
-  pushCollectionToSupabase,
-  deleteCollectionFromSupabase,
-  pushItemToSupabase,
-  deleteItemFromSupabase,
-} from "../services/supabaseSync";
+  enqueueSyncMutation,
+  enqueueSyncMutations,
+  getEntityUpdatedAt,
+  markMutationFailed,
+  markMutationSucceeded,
+  pruneTombstones,
+  recordTombstone,
+  removeTombstone,
+} from "../utils/syncMerge";
 
 const ssrSafeStorage: StateStorage = {
   getItem: async (name) => {
@@ -49,6 +61,8 @@ export const SYSTEM_COLLECTION: Collection = {
   isSystem: true,
   parentId: null,
   createdAt: 1700000000000,
+  updatedAt: 1700000000000,
+  deletedAt: null,
 };
 
 interface SimpanInStoreState {
@@ -56,6 +70,9 @@ interface SimpanInStoreState {
   settings: AppSettings;
   collections: Collection[];
   items: SavedItem[];
+  deletedCollections: SyncTombstone[];
+  deletedItems: SyncTombstone[];
+  pendingSyncQueue: PendingSyncMutation[];
   sortOption: SortOption;
 
   // Onboarding & Preferences
@@ -77,6 +94,7 @@ interface SimpanInStoreState {
   deleteCollection: (id: string) => void;
 
   // Saved Links (UNLIMITED)
+  findDuplicateLink: (url: string) => SavedItem | null;
   addLink: (item: {
     url: string;
     title: string;
@@ -92,6 +110,7 @@ interface SimpanInStoreState {
     reminderTiming?: "h3" | "h1" | "h0" | "custom" | null;
     reminderNotificationId?: string | null;
     customReminderTime?: number | null;
+    allowDuplicate?: boolean;
   }) => SavedItem;
   updateLink: (id: string, updates: Partial<SavedItem>) => void;
   deleteLink: (id: string) => void;
@@ -110,6 +129,28 @@ interface SimpanInStoreState {
     items?: SavedItem[];
     settings?: Partial<AppSettings>;
   }) => void;
+
+  // Cloud Sync Queue & Reconciliation
+  recordQueueMutationResult: (
+    key: string,
+    result:
+      | { status: "success"; syncedTimestamp: number }
+      | {
+          status: "failed";
+          attemptTimestamp: number;
+          failedAt: number;
+          errorMessage: string;
+        }
+  ) => void;
+  clearPendingSyncQueue: () => void;
+  applyCloudSyncResult: (payload: {
+    collections: Collection[];
+    items: SavedItem[];
+    deletedCollections: SyncTombstone[];
+    deletedItems: SyncTombstone[];
+    syncStartedAt: number;
+    syncedAt: number;
+  }) => void;
 }
 
 function generateId(prefix = "id"): string {
@@ -118,509 +159,1015 @@ function generateId(prefix = "id"): string {
 
 export const useSimpanInStore = create<SimpanInStoreState>()(
   persist(
-    (set, get) => ({
-      isOnboarded: false,
-      settings: {
-        darkMode: false,
-        homeTitle: ["Simpan sekarang.", "Temukan kapan saja."],
-        cloudSyncEnabled: false,
-        autoExtractMetadata: true,
-        notificationsEnabled: false,
-      },
-      collections: [SYSTEM_COLLECTION],
-      items: [],
-      sortOption: "title",
-
-      setOnboarded: (val: boolean) => {
-        set((state) => {
-          // If first time completing onboarding, strictly ensure clean database
-          if (val && !state.isOnboarded) {
-            return {
-              isOnboarded: true,
-              collections: [SYSTEM_COLLECTION],
-              items: [],
-            };
-          }
-          return { isOnboarded: val };
-        });
-      },
-
-      setDarkMode: (enabled) =>
-        set((state) => ({
-          settings: { ...state.settings, darkMode: enabled },
-        })),
-
-      setHomeTitle: (title) =>
-        set((state) => ({
-          settings: { ...state.settings, homeTitle: title },
-        })),
-
-      setCloudSync: (enabled) =>
-        set((state) => ({
-          settings: { ...state.settings, cloudSyncEnabled: enabled },
-        })),
-
-      setNotificationsEnabled: (enabled) =>
-        set((state) => ({
-          settings: { ...state.settings, notificationsEnabled: enabled },
-        })),
-
-      setSortOption: (option) => set({ sortOption: option }),
-
-      addCollection: ({ name, color, icon, parentId = null }) => {
-        const newCol: Collection = {
-          id: generateId("col"),
-          name: name.trim(),
-          color: color || FOLDER_COLORS[0],
-          icon: icon || "folder",
-          parentId: parentId || null,
-          createdAt: Date.now(),
-        };
-        set((state) => ({ collections: [...state.collections, newCol] }));
-        if (get().settings.cloudSyncEnabled) {
-          pushCollectionToSupabase(newCol).catch(() => {});
+    (set, get) => {
+      const updateItemsWithSync = (
+        transform: (items: SavedItem[], now: number) => {
+          items: SavedItem[];
+          touchedIds: string[];
         }
-        return newCol;
-      },
-
-      updateCollection: (id, updates) => {
+      ) => {
         set((state) => {
-          const cleanUpdates = { ...updates };
-          // Validasi parentId untuk mencegah circular dependency / perulangan siklus
-          if (cleanUpdates.parentId !== undefined && cleanUpdates.parentId !== null) {
-            if (!isValidParentChoice(id, cleanUpdates.parentId, state.collections)) {
-              cleanUpdates.parentId = null;
+          const now = Date.now();
+          const { items: nextItems, touchedIds } = transform(state.items, now);
+          if (touchedIds.length === 0) {
+            return { items: nextItems };
+          }
+
+          let nextDeletedItems = state.deletedItems;
+          for (const touchedId of touchedIds) {
+            nextDeletedItems = removeTombstone(nextDeletedItems, touchedId);
+          }
+
+          const nextQueue = state.settings.cloudSyncEnabled
+            ? enqueueSyncMutations(
+                state.pendingSyncQueue,
+                touchedIds.map((entityId) => ({
+                  entityType: "item" as const,
+                  entityId,
+                  operation: "upsert" as const,
+                  timestamp: now,
+                }))
+              )
+            : state.pendingSyncQueue;
+
+          return {
+            items: nextItems,
+            deletedItems: nextDeletedItems,
+            pendingSyncQueue: nextQueue,
+          };
+        });
+      };
+
+      return {
+        isOnboarded: false,
+        settings: {
+          darkMode: false,
+          homeTitle: ["Simpan sekarang.", "Temukan kapan saja."],
+          cloudSyncEnabled: false,
+          autoExtractMetadata: true,
+          notificationsEnabled: false,
+          lastCloudSyncAt: null,
+        },
+        collections: [SYSTEM_COLLECTION],
+        items: [],
+        deletedCollections: [],
+        deletedItems: [],
+        pendingSyncQueue: [],
+        sortOption: "title",
+
+        setOnboarded: (val: boolean) => {
+          set((state) => {
+            if (val && !state.isOnboarded) {
+              return {
+                isOnboarded: true,
+                collections: [SYSTEM_COLLECTION],
+                items: [],
+                deletedCollections: [],
+                deletedItems: [],
+                pendingSyncQueue: [],
+              };
+            }
+            return { isOnboarded: val };
+          });
+        },
+
+        setDarkMode: (enabled) =>
+          set((state) => ({
+            settings: { ...state.settings, darkMode: enabled },
+          })),
+
+        setHomeTitle: (title) =>
+          set((state) => ({
+            settings: { ...state.settings, homeTitle: title },
+          })),
+
+        setCloudSync: (enabled) =>
+          set((state) => ({
+            settings: { ...state.settings, cloudSyncEnabled: enabled },
+          })),
+
+        setNotificationsEnabled: (enabled) =>
+          set((state) => ({
+            settings: { ...state.settings, notificationsEnabled: enabled },
+          })),
+
+        setSortOption: (option) => set({ sortOption: option }),
+
+        addCollection: ({ name, color, icon, parentId = null }) => {
+          const now = Date.now();
+          const newCol: Collection = {
+            id: generateId("col"),
+            name: name.trim(),
+            color: color || FOLDER_COLORS[0],
+            icon: icon || "folder",
+            parentId: parentId || null,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+          };
+          set((state) => ({
+            collections: [...state.collections, newCol],
+            deletedCollections: removeTombstone(state.deletedCollections, newCol.id),
+            pendingSyncQueue: state.settings.cloudSyncEnabled
+              ? enqueueSyncMutation(state.pendingSyncQueue, {
+                  entityType: "collection",
+                  entityId: newCol.id,
+                  operation: "upsert",
+                  timestamp: now,
+                })
+              : state.pendingSyncQueue,
+          }));
+          return newCol;
+        },
+
+        updateCollection: (id, updates) => {
+          set((state) => {
+            const target = state.collections.find((c) => c.id === id);
+            if (!target) return {};
+            const now = Date.now();
+            const cleanUpdates = { ...updates };
+            if (
+              cleanUpdates.parentId !== undefined &&
+              cleanUpdates.parentId !== null
+            ) {
+              if (!isValidParentChoice(id, cleanUpdates.parentId, state.collections)) {
+                cleanUpdates.parentId = null;
+              }
+            }
+
+            const rawUpdatedCols = state.collections.map((c) =>
+              c.id === id
+                ? { ...c, ...cleanUpdates, updatedAt: now, deletedAt: null }
+                : c
+            );
+            const sanitizedCols = sanitizeCollectionHierarchy(rawUpdatedCols);
+            const touchedColIds = new Set<string>([id]);
+            const prevParentMap = new Map(
+              rawUpdatedCols.map((c) => [c.id, c.parentId ?? null])
+            );
+            const finalCols = sanitizedCols.map((c) => {
+              if (prevParentMap.get(c.id) !== (c.parentId ?? null)) {
+                touchedColIds.add(c.id);
+                return { ...c, updatedAt: now };
+              }
+              return c;
+            });
+
+            return {
+              collections: finalCols,
+              deletedCollections: removeTombstone(state.deletedCollections, id),
+              pendingSyncQueue: state.settings.cloudSyncEnabled
+                ? enqueueSyncMutations(
+                    state.pendingSyncQueue,
+                    Array.from(touchedColIds).map((colId) => ({
+                      entityType: "collection" as const,
+                      entityId: colId,
+                      operation: "upsert" as const,
+                      timestamp: now,
+                    }))
+                  )
+                : state.pendingSyncQueue,
+            };
+          });
+        },
+
+        deleteCollection: (id) => {
+          const { collections } = get();
+          const target = collections.find((c) => c.id === id);
+          if (!target || target.isSystem) return;
+
+          set((state) => {
+            const now = Date.now();
+            const reparentedColIds: string[] = [];
+            const movedItemIds: string[] = [];
+
+            const updatedCols = state.collections
+              .filter((c) => c.id !== id)
+              .map((c) => {
+                if (c.parentId === id) {
+                  reparentedColIds.push(c.id);
+                  return { ...c, parentId: target.parentId || null, updatedAt: now };
+                }
+                return c;
+              });
+
+            const updatedItems = state.items.map((it) => {
+              if (it.collectionId === id) {
+                movedItemIds.push(it.id);
+                return {
+                  ...it,
+                  collectionId: SYSTEM_COLLECTION.id,
+                  updatedAt: now,
+                };
+              }
+              return it;
+            });
+
+            const nextQueue = state.settings.cloudSyncEnabled
+              ? enqueueSyncMutations(state.pendingSyncQueue, [
+                  ...reparentedColIds.map((colId) => ({
+                    entityType: "collection" as const,
+                    entityId: colId,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                  ...movedItemIds.map((itemId) => ({
+                    entityType: "item" as const,
+                    entityId: itemId,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                  {
+                    entityType: "collection" as const,
+                    entityId: id,
+                    operation: "delete" as const,
+                    timestamp: now,
+                  },
+                ])
+              : state.pendingSyncQueue;
+
+            return {
+              collections: sanitizeCollectionHierarchy(updatedCols),
+              items: updatedItems,
+              deletedCollections: recordTombstone(state.deletedCollections, id, now),
+              pendingSyncQueue: nextQueue,
+            };
+          });
+        },
+
+        findDuplicateLink: (url) => findDuplicateItemByUrl(get().items, url),
+
+        addLink: ({
+          url,
+          title,
+          description = "",
+          source = "",
+          collectionId,
+          isPinned = false,
+          tags = [],
+          notes = "",
+          image,
+          author,
+          deadline = null,
+          reminderTiming = null,
+          reminderNotificationId = null,
+          customReminderTime = null,
+          allowDuplicate = true,
+        }) => {
+          if (!allowDuplicate) {
+            const existing = findDuplicateItemByUrl(get().items, url);
+            if (existing) {
+              return existing;
+            }
+          }
+          const now = Date.now();
+          const fallbackCol = get().collections[0]?.id || SYSTEM_COLLECTION.id;
+          const newLink: SavedItem = {
+            id: generateId("link"),
+            url: url.trim(),
+            title: title.trim() || url.trim(),
+            description: preserveFormattingDescription(description.trim()),
+            source: source.trim() || "Web",
+            collectionId: collectionId || fallbackCol,
+            isPinned,
+            isReviewed: false,
+            tags: tags.map((t) => t.trim().toLowerCase()).filter(Boolean),
+            notes: notes.trim(),
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+            image,
+            author: author?.trim(),
+            deadline,
+            reminderTiming,
+            reminderNotificationId,
+            customReminderTime,
+          };
+          set((state) => ({
+            items: [newLink, ...state.items],
+            deletedItems: removeTombstone(state.deletedItems, newLink.id),
+            pendingSyncQueue: state.settings.cloudSyncEnabled
+              ? enqueueSyncMutation(state.pendingSyncQueue, {
+                  entityType: "item",
+                  entityId: newLink.id,
+                  operation: "upsert",
+                  timestamp: now,
+                })
+              : state.pendingSyncQueue,
+          }));
+          return newLink;
+        },
+
+        updateLink: (id, updates) => {
+          const target = get().items.find((i) => i.id === id);
+          if (!target) return;
+          if (target.reminderNotificationId) {
+            if (
+              updates.deadline === null ||
+              (updates.reminderNotificationId &&
+                updates.reminderNotificationId !== target.reminderNotificationId)
+            ) {
+              cancelDeadlineNotification(target.reminderNotificationId);
             }
           }
 
-          const updatedCols = state.collections.map((c) =>
-            c.id === id ? { ...c, ...cleanUpdates } : c
-          );
-
-          return {
-            collections: sanitizeCollectionHierarchy(updatedCols),
-          };
-        });
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().collections.find((c) => c.id === id);
-          if (updated) pushCollectionToSupabase(updated).catch(() => {});
-        }
-      },
-
-      deleteCollection: (id) => {
-        const { collections } = get();
-        const target = collections.find((c) => c.id === id);
-        if (!target || target.isSystem) return; // Prevent deleting system collection
-
-        set((state) => {
-          // Flatten subcollections to parent
-          const updatedCols = state.collections
-            .filter((c) => c.id !== id)
-            .map((c) =>
-              c.parentId === id ? { ...c, parentId: target.parentId || null } : c
+          const cleanUpdates = { ...updates };
+          if (cleanUpdates.description !== undefined) {
+            cleanUpdates.description = preserveFormattingDescription(
+              cleanUpdates.description
             );
+          }
 
-          // Move any orphaned links to system collection
-          const updatedItems = state.items.map((it) =>
-            it.collectionId === id
-              ? { ...it, collectionId: SYSTEM_COLLECTION.id }
-              : it
-          );
+          updateItemsWithSync((items, now) => ({
+            items: items.map((i) =>
+              i.id === id
+                ? { ...i, ...cleanUpdates, updatedAt: now, deletedAt: null }
+                : i
+            ),
+            touchedIds: [id],
+          }));
+        },
 
-          return {
-            collections: sanitizeCollectionHierarchy(updatedCols),
-            items: updatedItems,
-          };
-        });
-        if (get().settings.cloudSyncEnabled) {
-          deleteCollectionFromSupabase(id).catch(() => {});
-        }
-      },
-
-      addLink: ({
-        url,
-        title,
-        description = "",
-        source = "",
-        collectionId,
-        isPinned = false,
-        tags = [],
-        notes = "",
-        image,
-        author,
-        deadline = null,
-        reminderTiming = null,
-        reminderNotificationId = null,
-        customReminderTime = null,
-      }) => {
-        const fallbackCol = get().collections[0]?.id || SYSTEM_COLLECTION.id;
-        const newLink: SavedItem = {
-          id: generateId("link"),
-          url: url.trim(),
-          title: title.trim() || url.trim(),
-          description: preserveFormattingDescription(description.trim()),
-          source: source.trim() || "Web",
-          collectionId: collectionId || fallbackCol,
-          isPinned,
-          isReviewed: false,
-          tags: tags.map((t) => t.trim().toLowerCase()).filter(Boolean),
-          notes: notes.trim(),
-          createdAt: Date.now(),
-          image,
-          author: author?.trim(),
-          deadline,
-          reminderTiming,
-          reminderNotificationId,
-          customReminderTime,
-        };
-        set((state) => ({ items: [newLink, ...state.items] }));
-        if (get().settings.cloudSyncEnabled) {
-          pushItemToSupabase(newLink).catch(() => {});
-        }
-        return newLink;
-      },
-
-      updateLink: (id, updates) => {
-        const target = get().items.find((i) => i.id === id);
-        // If deadline is explicitly removed or notification ID changed, cancel old notification
-        if (target?.reminderNotificationId) {
-          if (updates.deadline === null || (updates.reminderNotificationId && updates.reminderNotificationId !== target.reminderNotificationId)) {
+        deleteLink: (id) => {
+          const target = get().items.find((i) => i.id === id);
+          if (target?.reminderNotificationId) {
             cancelDeadlineNotification(target.reminderNotificationId);
           }
-        }
+          set((state) => {
+            const now = Date.now();
+            return {
+              items: state.items.filter((i) => i.id !== id),
+              deletedItems: recordTombstone(state.deletedItems, id, now),
+              pendingSyncQueue: state.settings.cloudSyncEnabled
+                ? enqueueSyncMutation(state.pendingSyncQueue, {
+                    entityType: "item",
+                    entityId: id,
+                    operation: "delete",
+                    timestamp: now,
+                  })
+                : state.pendingSyncQueue,
+            };
+          });
+        },
 
-        const cleanUpdates = { ...updates };
-        if (cleanUpdates.description !== undefined) {
-          cleanUpdates.description = preserveFormattingDescription(cleanUpdates.description);
-        }
-        set((state) => ({
-          items: state.items.map((i) => (i.id === id ? { ...i, ...cleanUpdates } : i)),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().items.find((i) => i.id === id);
-          if (updated) pushItemToSupabase(updated).catch(() => {});
-        }
-      },
+        togglePin: (id) => {
+          updateItemsWithSync((items, now) => {
+            let found = false;
+            const next = items.map((i) => {
+              if (i.id !== id) return i;
+              found = true;
+              return { ...i, isPinned: !i.isPinned, updatedAt: now };
+            });
+            return { items: next, touchedIds: found ? [id] : [] };
+          });
+        },
 
-      deleteLink: (id) => {
-        const target = get().items.find((i) => i.id === id);
-        if (target?.reminderNotificationId) {
-          cancelDeadlineNotification(target.reminderNotificationId);
-        }
-        set((state) => ({
-          items: state.items.filter((i) => i.id !== id),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          deleteItemFromSupabase(id).catch(() => {});
-        }
-      },
+        toggleReviewed: (id) => {
+          updateItemsWithSync((items, now) => {
+            let found = false;
+            const next = items.map((i) => {
+              if (i.id !== id) return i;
+              found = true;
+              return { ...i, isReviewed: !i.isReviewed, updatedAt: now };
+            });
+            return { items: next, touchedIds: found ? [id] : [] };
+          });
+        },
 
-      togglePin: (id) => {
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.id === id ? { ...i, isPinned: !i.isPinned } : i
-          ),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().items.find((i) => i.id === id);
-          if (updated) pushItemToSupabase(updated).catch(() => {});
-        }
-      },
+        moveLink: (id, targetCollectionId) => {
+          updateItemsWithSync((items, now) => {
+            let found = false;
+            const next = items.map((i) => {
+              if (i.id !== id) return i;
+              found = true;
+              return { ...i, collectionId: targetCollectionId, updatedAt: now };
+            });
+            return { items: next, touchedIds: found ? [id] : [] };
+          });
+        },
 
-      toggleReviewed: (id) => {
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.id === id ? { ...i, isReviewed: !i.isReviewed } : i
-          ),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().items.find((i) => i.id === id);
-          if (updated) pushItemToSupabase(updated).catch(() => {});
-        }
-      },
+        addTag: (id, rawTag) => {
+          const clean = rawTag.trim().toLowerCase().replace(/^#/, "");
+          if (!clean) return;
+          updateItemsWithSync((items, now) => {
+            const touchedIds: string[] = [];
+            const next = items.map((i) => {
+              if (i.id !== id || i.tags.includes(clean)) return i;
+              touchedIds.push(id);
+              return { ...i, tags: [...i.tags, clean], updatedAt: now };
+            });
+            return { items: next, touchedIds };
+          });
+        },
 
-      moveLink: (id, targetCollectionId) => {
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.id === id ? { ...i, collectionId: targetCollectionId } : i
-          ),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().items.find((i) => i.id === id);
-          if (updated) pushItemToSupabase(updated).catch(() => {});
-        }
-      },
+        removeTag: (id, tagToRemove) => {
+          updateItemsWithSync((items, now) => {
+            const touchedIds: string[] = [];
+            const next = items.map((i) => {
+              if (i.id !== id || !i.tags.includes(tagToRemove)) return i;
+              touchedIds.push(id);
+              return {
+                ...i,
+                tags: i.tags.filter((t) => t !== tagToRemove),
+                updatedAt: now,
+              };
+            });
+            return { items: next, touchedIds };
+          });
+        },
 
-      addTag: (id, rawTag) => {
-        const clean = rawTag.trim().toLowerCase().replace(/^#/, "");
-        if (!clean) return;
-        set((state) => ({
-          items: state.items.map((i) => {
-            if (i.id !== id) return i;
-            if (i.tags.includes(clean)) return i;
-            return { ...i, tags: [...i.tags, clean] };
-          }),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().items.find((i) => i.id === id);
-          if (updated) pushItemToSupabase(updated).catch(() => {});
-        }
-      },
+        markLinksReviewed: (ids) => {
+          const idSet = new Set(ids);
+          updateItemsWithSync((items, now) => {
+            const touchedIds: string[] = [];
+            const next = items.map((i) => {
+              if (!idSet.has(i.id) || i.isReviewed) return i;
+              touchedIds.push(i.id);
+              return { ...i, isReviewed: true, updatedAt: now };
+            });
+            return { items: next, touchedIds };
+          });
+        },
 
-      removeTag: (id, tagToRemove) => {
-        set((state) => ({
-          items: state.items.map((i) => {
-            if (i.id !== id) return i;
-            return { ...i, tags: i.tags.filter((t) => t !== tagToRemove) };
-          }),
-        }));
-        if (get().settings.cloudSyncEnabled) {
-          const updated = get().items.find((i) => i.id === id);
-          if (updated) pushItemToSupabase(updated).catch(() => {});
-        }
-      },
+        resetToCleanDatabase: () => {
+          set((state) => {
+            const now = Date.now();
+            for (const it of state.items) {
+              if (it.reminderNotificationId) {
+                cancelDeadlineNotification(it.reminderNotificationId);
+              }
+            }
 
-      markLinksReviewed: (ids) => {
-        const idSet = new Set(ids);
-        set((state) => ({
-          items: state.items.map((i) =>
-            idSet.has(i.id) ? { ...i, isReviewed: true } : i
-          ),
-        }));
-      },
+            if (!state.isOnboarded) {
+              return {
+                collections: [SYSTEM_COLLECTION],
+                items: [],
+                deletedCollections: [],
+                deletedItems: [],
+                pendingSyncQueue: [],
+                sortOption: "title",
+              };
+            }
 
-      resetToCleanDatabase: () => {
-        set({
-          collections: [SYSTEM_COLLECTION],
-          items: [],
-          sortOption: "title",
-        });
-      },
+            const removedCols = state.collections.filter(
+              (c) => !c.isSystem && c.id !== SYSTEM_COLLECTION.id
+            );
 
-      loadSampleDemoData: () => {
-        const demoCols: Collection[] = [
-          SYSTEM_COLLECTION,
-          {
-            id: "col_resep",
-            name: "Resep Lezat",
-            color: "#ED7847",
-            icon: "utensils",
-            isSystem: false,
-            parentId: null,
-            createdAt: Date.now() - 3600000 * 24 * 3,
-          },
-          {
-            id: "col_resep_dessert",
-            name: "Dessert & Pastry",
-            color: "#FFE7A3",
-            icon: "sparkles",
-            isSystem: false,
-            parentId: "col_resep",
-            createdAt: Date.now() - 3600000 * 24 * 2,
-          },
-          {
-            id: "col_rumah",
-            name: "Ide Rumah & Interior",
-            color: "#9CD7BE",
-            icon: "home",
-            isSystem: false,
-            parentId: null,
-            createdAt: Date.now() - 3600000 * 24 * 4,
-          },
-          {
-            id: "col_liburan",
-            name: "Rencana Liburan",
-            color: "#E7A997",
-            icon: "plane",
-            isSystem: false,
-            parentId: null,
-            createdAt: Date.now() - 3600000 * 24 * 5,
-          },
-        ];
+            let nextDeletedCols = state.deletedCollections;
+            for (const c of removedCols) {
+              nextDeletedCols = recordTombstone(nextDeletedCols, c.id, now);
+            }
 
-        const demoItems: SavedItem[] = [
-          {
-            id: "item_demo_1",
-            url: "https://vt.tiktok.com/ZSpAvdyTJ",
-            title: "Recommended hotel Semarang arah/wilayah Pemuda ada Hotel Louis Kienne Pemuda salah satu hotel yang lokasinya sangat strategis, dekat Bandara...",
-            description: "Recommended hotel Semarang arah/wilayah Pemuda ada Hotel Louis Kienne Pemuda salah satu hotel yang lokasinya sangat strategis, dekat Bandara dan pusat kota Semarang.\n\nFasilitas lengkap:\n- Rooftop infinity pool dengan pemandangan kota\n- Gym modern & sauna\n- Sarapan prasmanan lezat\n\n#semarang #hotelsemarang #rekomendasihotel #liburan",
-            source: "TikTok",
-            author: "Alippp | Hotel & Wisata",
-            collectionId: "col_liburan",
-            isPinned: true,
-            isReviewed: false,
-            tags: ["liburan", "semarang", "hotel", "wisata"],
-            notes: "Lokasi di Jalan Pemuda, dekat Simpang Lima dan Paragon Mall.",
-            createdAt: Date.now() - 3600000 * 2,
-            image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
-          },
-          {
-            id: "item_demo_2",
-            url: "https://vt.tiktok.com/ZSpAvdyTK",
-            title: "Rekomendasi 15 Wisata Populer di Semarang yang Wajib Dikunjungi",
-            description: "Daftar 15 tempat wisata terbaik di Semarang:\n1. Lawang Sewu\n2. Kota Lama Semarang\n3. Sam Poo Kong\n4. Umbul Sidomukti\n5. Dusun Semilir\n\nTips perjalanan:\n- Berkunjung saat sore hari untuk pencahayaan terbaik\n- Beli lumpia basah khas Semarang di dekat lokasi",
-            source: "TikTok",
-            author: "Alippp | Hotel & Wisata",
-            collectionId: "col_liburan",
-            isPinned: false,
-            isReviewed: false,
-            tags: ["liburan", "wisata", "semarang"],
-            notes: "Rencana trip akhir tahun bareng teman.",
-            createdAt: Date.now() - 3600000 * 4,
-            image: "https://images.unsplash.com/photo-1596422846543-75c6fc197f07?w=800",
-          },
-          {
-            id: "item_demo_3",
-            url: "https://id.pinterest.com/pin/japandi-living-room-inspo/",
-            title: "Inspirasi Dekorasi Ruang Tamu Minimalis Gaya Japandi",
-            description: "Konsep perpaduan minimalis Jepang dan Skandinavia dengan kayu natural, pencahayaan alami, dan furnitur fungsional.",
-            source: "Pinterest",
-            author: "Studio Desain",
-            collectionId: "col_rumah",
-            isPinned: true,
-            isReviewed: true,
-            tags: ["interior", "japandi", "dekorasi", "minimalis"],
-            notes: "Warna dinding rekomendasi: Warm White atau Cream.",
-            createdAt: Date.now() - 3600000 * 24,
-            image: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800",
-          },
-          {
-            id: "item_demo_4",
-            url: "https://www.instagram.com/reel/kyoto_travel_guide/",
-            title: "Itinerary 5 Hari Keliling Kyoto & Hidden Gems Murah",
-            description: "Panduan lengkap keliling Arashiyama, kuil tersembunyi, dan kuliner matcha authentic.",
-            source: "Instagram",
-            author: "Traveler ID",
-            collectionId: "col_liburan",
-            isPinned: false,
-            isReviewed: true,
-            tags: ["jepang", "kyoto", "travel", "itinerary"],
-            notes: "Gunakan Kansai Thru Pass untuk transportasi hemat.",
-            createdAt: Date.now() - 3600000 * 48,
-            image: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=800",
-          },
-          {
-            id: "item_demo_5",
-            url: "https://reactnative.dev/docs/intro-to-react-native",
-            title: "Arsitektur Expo Router & TypeScript Terbaik untuk Aplikasi Mobile",
-            description: "Panduan best practice struktur folder, local-first state, dan Neobrutalist design.",
-            source: "Web",
-            collectionId: "inbox",
-            isPinned: true,
-            isReviewed: true,
-            tags: ["coding", "reactnative", "typescript", "pbp"],
-            notes: "Referensi untuk presentasi Final Project PBP.",
-            createdAt: Date.now() - 3600000 * 72,
-          },
-          {
-            id: "item_demo_lomba",
-            url: "https://instagram.com/p/lomba-desain-nasional-2026",
-            title: "Lomba Desain UI/UX & Web Nasional 2026",
-            description: "Pendaftaran Kompetisi UI/UX Nasional tingkat mahasiswa. Tema: Inovasi Digital untuk Masa Depan.\n\nBatas Pengumpulan: 25 November 2026\nHadiah total: Rp 25.000.000",
-            source: "Instagram",
-            author: "BEM Fasilkom",
-            collectionId: "inbox",
-            isPinned: true,
-            isReviewed: false,
-            tags: ["lomba", "uiux", "kompetisi", "desain"],
-            notes: "Tim terdiri dari 3 orang. Proposal wajib dikirim sebelum deadline.",
-            createdAt: Date.now() - 3600000 * 5,
-            deadline: Date.now() + 3600000 * 24 * 3, // 3 days from now
-            reminderTiming: "h3",
-          },
-          {
-            id: "item_demo_6",
-            url: "https://twitter.com/design_gems/status/189283749281",
-            title: "Prinsip Neobrutalisme dalam Desain Antarmuka Modern 2026",
-            description: "Kombinasi border 2px, shadow offset tajam, dan kontras warna pastel cerah.",
-            source: "X",
-            collectionId: "inbox",
-            isPinned: false,
-            isReviewed: false,
-            tags: ["ui", "design", "neobrutalism"],
-            notes: "Palet warna cocok untuk maskot SimpanIn.",
-            createdAt: Date.now() - 3600000 * 96,
-          },
-        ];
+            let nextDeletedItems = state.deletedItems;
+            for (const it of state.items) {
+              nextDeletedItems = recordTombstone(nextDeletedItems, it.id, now);
+            }
 
-        set({
-          collections: demoCols,
-          items: demoItems,
-          sortOption: "newest",
-        });
-      },
+            const nextQueue = state.settings.cloudSyncEnabled
+              ? enqueueSyncMutations(state.pendingSyncQueue, [
+                  ...state.items.map((it) => ({
+                    entityType: "item" as const,
+                    entityId: it.id,
+                    operation: "delete" as const,
+                    timestamp: now,
+                  })),
+                  ...removedCols.map((c) => ({
+                    entityType: "collection" as const,
+                    entityId: c.id,
+                    operation: "delete" as const,
+                    timestamp: now,
+                  })),
+                ])
+              : state.pendingSyncQueue;
 
-      importDatabase: (data) => {
-        set((state) => {
-          let cols =
-            data.collections && Array.isArray(data.collections) && data.collections.length > 0
-              ? sanitizeCollectionHierarchy(data.collections)
-              : state.collections;
+            return {
+              collections: [SYSTEM_COLLECTION],
+              items: [],
+              deletedCollections: nextDeletedCols,
+              deletedItems: nextDeletedItems,
+              pendingSyncQueue: nextQueue,
+              sortOption: "title",
+            };
+          });
+        },
 
-          if (!cols.some((c) => c.id === SYSTEM_COLLECTION.id || c.isSystem)) {
-            cols = [SYSTEM_COLLECTION, ...cols];
-          }
+        loadSampleDemoData: () => {
+          const now = Date.now();
+          const demoCols: Collection[] = [
+            { ...SYSTEM_COLLECTION, updatedAt: SYSTEM_COLLECTION.createdAt },
+            {
+              id: "col_resep",
+              name: "Resep Lezat",
+              color: "#ED7847",
+              icon: "utensils",
+              isSystem: false,
+              parentId: null,
+              createdAt: now - 3600000 * 24 * 3,
+              updatedAt: now,
+              deletedAt: null,
+            },
+            {
+              id: "col_resep_dessert",
+              name: "Dessert & Pastry",
+              color: "#FFE7A3",
+              icon: "sparkles",
+              isSystem: false,
+              parentId: "col_resep",
+              createdAt: now - 3600000 * 24 * 2,
+              updatedAt: now,
+              deletedAt: null,
+            },
+            {
+              id: "col_rumah",
+              name: "Ide Rumah & Interior",
+              color: "#9CD7BE",
+              icon: "home",
+              isSystem: false,
+              parentId: null,
+              createdAt: now - 3600000 * 24 * 4,
+              updatedAt: now,
+              deletedAt: null,
+            },
+            {
+              id: "col_liburan",
+              name: "Rencana Liburan",
+              color: "#E7A997",
+              icon: "plane",
+              isSystem: false,
+              parentId: null,
+              createdAt: now - 3600000 * 24 * 5,
+              updatedAt: now,
+              deletedAt: null,
+            },
+          ];
 
-          const its = data.items && Array.isArray(data.items) ? data.items : state.items;
-          const settings = { ...state.settings, ...data.settings };
+          const demoItems: SavedItem[] = [
+            {
+              id: "item_demo_1",
+              url: "https://vt.tiktok.com/ZSpAvdyTJ",
+              title: "Recommended hotel Semarang arah/wilayah Pemuda ada Hotel Louis Kienne Pemuda salah satu hotel yang lokasinya sangat strategis, dekat Bandara...",
+              description: "Recommended hotel Semarang arah/wilayah Pemuda ada Hotel Louis Kienne Pemuda salah satu hotel yang lokasinya sangat strategis, dekat Bandara dan pusat kota Semarang.\n\nFasilitas lengkap:\n- Rooftop infinity pool dengan pemandangan kota\n- Gym modern & sauna\n- Sarapan prasmanan lezat\n\n#semarang #hotelsemarang #rekomendasihotel #liburan",
+              source: "TikTok",
+              author: "Alippp | Hotel & Wisata",
+              collectionId: "col_liburan",
+              isPinned: true,
+              isReviewed: false,
+              tags: ["liburan", "semarang", "hotel", "wisata"],
+              notes: "Lokasi di Jalan Pemuda, dekat Simpang Lima dan Paragon Mall.",
+              createdAt: now - 3600000 * 2,
+              updatedAt: now,
+              deletedAt: null,
+              image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
+            },
+            {
+              id: "item_demo_2",
+              url: "https://vt.tiktok.com/ZSpAvdyTK",
+              title: "Rekomendasi 15 Wisata Populer di Semarang yang Wajib Dikunjungi",
+              description: "Daftar 15 tempat wisata terbaik di Semarang:\n1. Lawang Sewu\n2. Kota Lama Semarang\n3. Sam Poo Kong\n4. Umbul Sidomukti\n5. Dusun Semilir\n\nTips perjalanan:\n- Berkunjung saat sore hari untuk pencahayaan terbaik\n- Beli lumpia basah khas Semarang di dekat lokasi",
+              source: "TikTok",
+              author: "Alippp | Hotel & Wisata",
+              collectionId: "col_liburan",
+              isPinned: false,
+              isReviewed: false,
+              tags: ["liburan", "wisata", "semarang"],
+              notes: "Rencana trip akhir tahun bareng teman.",
+              createdAt: now - 3600000 * 4,
+              updatedAt: now,
+              deletedAt: null,
+              image: "https://images.unsplash.com/photo-1596422846543-75c6fc197f07?w=800",
+            },
+            {
+              id: "item_demo_3",
+              url: "https://id.pinterest.com/pin/japandi-living-room-inspo/",
+              title: "Inspirasi Dekorasi Ruang Tamu Minimalis Gaya Japandi",
+              description: "Konsep perpaduan minimalis Jepang dan Skandinavia dengan kayu natural, pencahayaan alami, dan furnitur fungsional.",
+              source: "Pinterest",
+              author: "Studio Desain",
+              collectionId: "col_rumah",
+              isPinned: true,
+              isReviewed: true,
+              tags: ["interior", "japandi", "dekorasi", "minimalis"],
+              notes: "Warna dinding rekomendasi: Warm White atau Cream.",
+              createdAt: now - 3600000 * 24,
+              updatedAt: now,
+              deletedAt: null,
+              image: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800",
+            },
+            {
+              id: "item_demo_4",
+              url: "https://www.instagram.com/reel/kyoto_travel_guide/",
+              title: "Itinerary 5 Hari Keliling Kyoto & Hidden Gems Murah",
+              description: "Panduan lengkap keliling Arashiyama, kuil tersembunyi, dan kuliner matcha authentic.",
+              source: "Instagram",
+              author: "Traveler ID",
+              collectionId: "col_liburan",
+              isPinned: false,
+              isReviewed: true,
+              tags: ["jepang", "kyoto", "travel", "itinerary"],
+              notes: "Gunakan Kansai Thru Pass untuk transportasi hemat.",
+              createdAt: now - 3600000 * 48,
+              updatedAt: now,
+              deletedAt: null,
+              image: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=800",
+            },
+            {
+              id: "item_demo_5",
+              url: "https://reactnative.dev/docs/intro-to-react-native",
+              title: "Arsitektur Expo Router & TypeScript Terbaik untuk Aplikasi Mobile",
+              description: "Panduan best practice struktur folder, local-first state, dan Neobrutalist design.",
+              source: "Web",
+              collectionId: "inbox",
+              isPinned: true,
+              isReviewed: true,
+              tags: ["coding", "reactnative", "typescript", "pbp"],
+              notes: "Referensi untuk presentasi Final Project PBP.",
+              createdAt: now - 3600000 * 72,
+              updatedAt: now,
+              deletedAt: null,
+            },
+            {
+              id: "item_demo_lomba",
+              url: "https://instagram.com/p/lomba-desain-nasional-2026",
+              title: "Lomba Desain UI/UX & Web Nasional 2026",
+              description: "Pendaftaran Kompetisi UI/UX Nasional tingkat mahasiswa. Tema: Inovasi Digital untuk Masa Depan.\n\nBatas Pengumpulan: 25 November 2026\nHadiah total: Rp 25.000.000",
+              source: "Instagram",
+              author: "BEM Fasilkom",
+              collectionId: "inbox",
+              isPinned: true,
+              isReviewed: false,
+              tags: ["lomba", "uiux", "kompetisi", "desain"],
+              notes: "Tim terdiri dari 3 orang. Proposal wajib dikirim sebelum deadline.",
+              createdAt: now - 3600000 * 5,
+              updatedAt: now,
+              deletedAt: null,
+              deadline: now + 3600000 * 24 * 3,
+              reminderTiming: "h3",
+            },
+            {
+              id: "item_demo_6",
+              url: "https://twitter.com/design_gems/status/189283749281",
+              title: "Prinsip Neobrutalisme dalam Desain Antarmuka Modern 2026",
+              description: "Kombinasi border 2px, shadow offset tajam, dan kontras warna pastel cerah.",
+              source: "X",
+              collectionId: "inbox",
+              isPinned: false,
+              isReviewed: false,
+              tags: ["ui", "design", "neobrutalism"],
+              notes: "Palet warna cocok untuk maskot SimpanIn.",
+              createdAt: now - 3600000 * 96,
+              updatedAt: now,
+              deletedAt: null,
+            },
+          ];
 
-          return {
-            collections: sanitizeCollectionHierarchy(cols),
-            items: its,
-            settings,
-          };
-        });
-      },
-    }),
+          set((state) => {
+            const demoColIds = new Set(demoCols.map((c) => c.id));
+            const demoItemIds = new Set(demoItems.map((i) => i.id));
+            const nextDeletedCols = state.deletedCollections.filter(
+              (t) => !demoColIds.has(t.id)
+            );
+            const nextDeletedItems = state.deletedItems.filter(
+              (t) => !demoItemIds.has(t.id)
+            );
+            const nextQueue = state.settings.cloudSyncEnabled
+              ? enqueueSyncMutations(state.pendingSyncQueue, [
+                  ...demoCols.map((c) => ({
+                    entityType: "collection" as const,
+                    entityId: c.id,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                  ...demoItems.map((it) => ({
+                    entityType: "item" as const,
+                    entityId: it.id,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                ])
+              : state.pendingSyncQueue;
+
+            return {
+              collections: demoCols,
+              items: demoItems,
+              deletedCollections: nextDeletedCols,
+              deletedItems: nextDeletedItems,
+              pendingSyncQueue: nextQueue,
+              sortOption: "newest",
+            };
+          });
+        },
+
+        importDatabase: (data) => {
+          set((state) => {
+            const now = Date.now();
+            let cols =
+              data.collections &&
+              Array.isArray(data.collections) &&
+              data.collections.length > 0
+                ? sanitizeCollectionHierarchy(data.collections)
+                : state.collections;
+
+            if (!cols.some((c) => c.id === SYSTEM_COLLECTION.id || c.isSystem)) {
+              cols = [SYSTEM_COLLECTION, ...cols];
+            }
+
+            cols = sanitizeCollectionHierarchy(cols).map((c) => ({
+              ...c,
+              updatedAt: Math.max(getEntityUpdatedAt(c), now),
+              deletedAt: null,
+            }));
+
+            const its =
+              data.items && Array.isArray(data.items)
+                ? data.items.map((it) => ({
+                    ...it,
+                    updatedAt: Math.max(getEntityUpdatedAt(it), now),
+                    deletedAt: null,
+                  }))
+                : state.items;
+
+            const settings = { ...state.settings, ...data.settings };
+            const importedColIds = new Set(cols.map((c) => c.id));
+            const importedItemIds = new Set(its.map((i) => i.id));
+
+            const nextDeletedCols = state.deletedCollections.filter(
+              (t) => !importedColIds.has(t.id)
+            );
+            const nextDeletedItems = state.deletedItems.filter(
+              (t) => !importedItemIds.has(t.id)
+            );
+
+            const nextQueue = settings.cloudSyncEnabled
+              ? enqueueSyncMutations(state.pendingSyncQueue, [
+                  ...cols.map((c) => ({
+                    entityType: "collection" as const,
+                    entityId: c.id,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                  ...its.map((it) => ({
+                    entityType: "item" as const,
+                    entityId: it.id,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                ])
+              : state.pendingSyncQueue;
+
+            return {
+              collections: cols,
+              items: its,
+              deletedCollections: nextDeletedCols,
+              deletedItems: nextDeletedItems,
+              pendingSyncQueue: nextQueue,
+              settings,
+            };
+          });
+        },
+
+        recordQueueMutationResult: (key, result) => {
+          set((state) => {
+            if (result.status === "success") {
+              return {
+                pendingSyncQueue: markMutationSucceeded(
+                  state.pendingSyncQueue,
+                  key,
+                  result.syncedTimestamp
+                ),
+              };
+            }
+            return {
+              pendingSyncQueue: markMutationFailed(
+                state.pendingSyncQueue,
+                key,
+                result.attemptTimestamp,
+                result.failedAt,
+                result.errorMessage
+              ),
+            };
+          });
+        },
+
+        clearPendingSyncQueue: () => {
+          set({ pendingSyncQueue: [] });
+        },
+
+        applyCloudSyncResult: ({
+          collections,
+          items,
+          deletedCollections,
+          deletedItems,
+          syncStartedAt,
+          syncedAt,
+        }) => {
+          set((state) => {
+            const newerPending = state.pendingSyncQueue.filter(
+              (m) => m.timestamp > syncStartedAt
+            );
+
+            const newerColUpsertIds = new Set(
+              newerPending
+                .filter((m) => m.entityType === "collection" && m.operation === "upsert")
+                .map((m) => m.entityId)
+            );
+            const newerColDeleteIds = new Set(
+              newerPending
+                .filter((m) => m.entityType === "collection" && m.operation === "delete")
+                .map((m) => m.entityId)
+            );
+            const newerItemUpsertIds = new Set(
+              newerPending
+                .filter((m) => m.entityType === "item" && m.operation === "upsert")
+                .map((m) => m.entityId)
+            );
+            const newerItemDeleteIds = new Set(
+              newerPending
+                .filter((m) => m.entityType === "item" && m.operation === "delete")
+                .map((m) => m.entityId)
+            );
+
+            const localColMap = new Map(state.collections.map((c) => [c.id, c]));
+            const mergedColMap = new Map(
+              collections
+                .filter((c) => !newerColDeleteIds.has(c.id))
+                .map((c) => [c.id, c])
+            );
+            for (const id of newerColUpsertIds) {
+              const localCol = localColMap.get(id);
+              if (localCol) mergedColMap.set(id, localCol);
+            }
+            const finalCollections = sanitizeCollectionHierarchy(
+              Array.from(mergedColMap.values())
+            );
+
+            const localDelColMap = new Map(
+              state.deletedCollections.map((t) => [t.id, t])
+            );
+            const finalDelColMap = new Map(
+              deletedCollections
+                .filter((t) => !newerColUpsertIds.has(t.id))
+                .map((t) => [t.id, t])
+            );
+            for (const id of newerColDeleteIds) {
+              const localTomb = localDelColMap.get(id);
+              if (localTomb) finalDelColMap.set(id, localTomb);
+            }
+
+            const localItemMap = new Map(state.items.map((it) => [it.id, it]));
+            const mergedItemMap = new Map(
+              items
+                .filter((it) => !newerItemDeleteIds.has(it.id))
+                .map((it) => [it.id, it])
+            );
+            for (const id of newerItemUpsertIds) {
+              const localItem = localItemMap.get(id);
+              if (localItem) mergedItemMap.set(id, localItem);
+            }
+            const finalItems = Array.from(mergedItemMap.values()).sort(
+              (a, b) => b.createdAt - a.createdAt
+            );
+
+            const localDelItemMap = new Map(
+              state.deletedItems.map((t) => [t.id, t])
+            );
+            const finalDelItemMap = new Map(
+              deletedItems
+                .filter((t) => !newerItemUpsertIds.has(t.id))
+                .map((t) => [t.id, t])
+            );
+            for (const id of newerItemDeleteIds) {
+              const localTomb = localDelItemMap.get(id);
+              if (localTomb) finalDelItemMap.set(id, localTomb);
+            }
+
+            return {
+              collections: finalCollections,
+              items: finalItems,
+              deletedCollections: Array.from(finalDelColMap.values()),
+              deletedItems: Array.from(finalDelItemMap.values()),
+              pendingSyncQueue: newerPending,
+              settings: {
+                ...state.settings,
+                lastCloudSyncAt: syncedAt,
+              },
+            };
+          });
+        },
+      };
+    },
     {
       name: "simpanin_app_store_v2",
       storage: createJSONStorage(() => ssrSafeStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {
+          state.deletedCollections = Array.isArray(state.deletedCollections)
+            ? state.deletedCollections
+            : [];
+          state.deletedItems = Array.isArray(state.deletedItems)
+            ? state.deletedItems
+            : [];
+          state.pendingSyncQueue = Array.isArray(state.pendingSyncQueue)
+            ? state.pendingSyncQueue
+            : [];
+
           if (!state.isOnboarded) {
             state.collections = [SYSTEM_COLLECTION];
             state.items = [];
+            state.deletedCollections = [];
+            state.deletedItems = [];
+            state.pendingSyncQueue = [];
             return;
           }
+
+          const now = Date.now();
+          const pendingColIds = new Set(
+            state.pendingSyncQueue
+              .filter((m) => m.entityType === "collection")
+              .map((m) => m.entityId)
+          );
+          const pendingItemIds = new Set(
+            state.pendingSyncQueue
+              .filter((m) => m.entityType === "item")
+              .map((m) => m.entityId)
+          );
+
+          state.deletedCollections = pruneTombstones(
+            state.deletedCollections,
+            pendingColIds,
+            now
+          );
+          state.deletedItems = pruneTombstones(
+            state.deletedItems,
+            pendingItemIds,
+            now
+          );
+
+          const delColMap = new Map(
+            state.deletedCollections.map((t) => [t.id, t])
+          );
+          const delItemMap = new Map(state.deletedItems.map((t) => [t.id, t]));
+
           if (state.collections && Array.isArray(state.collections)) {
-            state.collections = sanitizeCollectionHierarchy(state.collections).map((c) =>
-              (c.id === SYSTEM_COLLECTION.id || c.isSystem) && c.name === "Belum Diurutkan"
-                ? { ...c, name: SYSTEM_COLLECTION.name }
-                : c
-            );
+            state.collections = sanitizeCollectionHierarchy(state.collections)
+              .filter((c) => {
+                if (c.id === SYSTEM_COLLECTION.id || c.isSystem) return true;
+                const tomb = delColMap.get(c.id);
+                return !tomb || getEntityUpdatedAt(c) > tomb.deletedAt;
+              })
+              .map((c) => {
+                const updatedAt = getEntityUpdatedAt(c);
+                const normalizedName =
+                  (c.id === SYSTEM_COLLECTION.id || c.isSystem) &&
+                  c.name === "Belum Diurutkan"
+                    ? SYSTEM_COLLECTION.name
+                    : c.name;
+                return { ...c, name: normalizedName, updatedAt };
+              });
           }
+
           if (state.items && Array.isArray(state.items)) {
             const seenIds = new Set<string>();
-            state.items = state.items.map((it, idx) => {
-              let cleanId = it.id;
-              if (seenIds.has(cleanId)) {
-                cleanId = `${cleanId}_dup_${idx}`;
-              }
-              seenIds.add(cleanId);
+            state.items = state.items
+              .filter((it) => {
+                const tomb = delItemMap.get(it.id);
+                return !tomb || getEntityUpdatedAt(it) > tomb.deletedAt;
+              })
+              .map((it, idx) => {
+                let cleanId = it.id;
+                if (seenIds.has(cleanId)) {
+                  cleanId = `${cleanId}_dup_${idx}`;
+                }
+                seenIds.add(cleanId);
 
-              let desc = it.description;
-              if (desc) {
-                desc = preserveFormattingDescription(desc);
-              }
+                let desc = it.description;
+                if (desc) {
+                  desc = preserveFormattingDescription(desc);
+                }
 
-              let title = it.title;
-              let author = it.author;
-              if (title) {
-                const stripped = stripSocialPlatformWrappers(title);
-                if (stripped.cleaned && stripped.cleaned !== title) {
-                  title = stripped.cleaned;
-                  if (stripped.author && !author) {
-                    author = stripped.author;
+                let title = it.title;
+                let author = it.author;
+                if (title) {
+                  const stripped = stripSocialPlatformWrappers(title);
+                  if (stripped.cleaned && stripped.cleaned !== title) {
+                    title = stripped.cleaned;
+                    if (stripped.author && !author) {
+                      author = stripped.author;
+                    }
                   }
                 }
-              }
 
-              return { ...it, id: cleanId, description: desc, title, author };
-            });
+                return {
+                  ...it,
+                  id: cleanId,
+                  description: desc,
+                  title,
+                  author,
+                  updatedAt: getEntityUpdatedAt(it),
+                };
+              });
           }
         }
       },
     }
   )
 );
-

@@ -12,6 +12,7 @@ create table if not exists public.collections (
   parent_id text null,
   created_at bigint not null,
   updated_at timestamptz not null default now(),
+  deleted_at timestamptz null,
   primary key (user_id, id)
 );
 
@@ -35,6 +36,7 @@ create table if not exists public.saved_items (
   custom_reminder_time bigint null,
   created_at bigint not null,
   updated_at timestamptz not null default now(),
+  deleted_at timestamptz null,
   primary key (user_id, id)
 );
 
@@ -49,10 +51,18 @@ create table if not exists public.user_settings (
   updated_at timestamptz not null default now()
 );
 
--- Index untuk query cepat per user
+-- Migrasi aman untuk database yang sudah ada (idempoten)
+alter table public.collections add column if not exists updated_at timestamptz not null default now();
+alter table public.collections add column if not exists deleted_at timestamptz null;
+alter table public.saved_items add column if not exists updated_at timestamptz not null default now();
+alter table public.saved_items add column if not exists deleted_at timestamptz null;
+
+-- Index untuk query cepat per user & tombstone sync
 create index if not exists idx_collections_user on public.collections(user_id);
+create index if not exists idx_collections_deleted on public.collections(user_id, deleted_at);
 create index if not exists idx_saved_items_user on public.saved_items(user_id);
 create index if not exists idx_saved_items_collection on public.saved_items(user_id, collection_id);
+create index if not exists idx_saved_items_deleted on public.saved_items(user_id, deleted_at);
 
 -- Aktifkan Row Level Security (RLS)
 alter table public.collections enable row level security;

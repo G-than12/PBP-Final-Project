@@ -1,0 +1,652 @@
+import {
+  Collection,
+  PendingSyncMutation,
+  SavedItem,
+  SyncEntityType,
+  SyncMutationOperation,
+  SyncTombstone,
+} from "../types/models";
+import { sanitizeCollectionHierarchy } from "./collectionHierarchy";
+
+export const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const BASE_RETRY_DELAY_MS = 5000;
+export const MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
+
+export interface RemoteCollectionRecord {
+  collection: Collection;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export interface RemoteItemRecord {
+  item: SavedItem;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export interface CollectionPushCandidate {
+  collection: Collection;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export interface ItemPushCandidate {
+  item: SavedItem;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export function parseTimestampMs(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d+$/.test(trimmed)) {
+      const parsedNum = Number(trimmed);
+      return Number.isFinite(parsedNum) ? parsedNum : null;
+    }
+    const parsedDate = Date.parse(trimmed);
+    return Number.isFinite(parsedDate) ? parsedDate : null;
+  }
+  return null;
+}
+
+export function getEntityUpdatedAt(entity: {
+  updatedAt?: number;
+  createdAt: number;
+}): number {
+  if (typeof entity.updatedAt === "number" && Number.isFinite(entity.updatedAt)) {
+    return entity.updatedAt;
+  }
+  return Number.isFinite(entity.createdAt) ? entity.createdAt : 0;
+}
+
+export function buildSyncMutationKey(
+  entityType: SyncEntityType,
+  entityId: string
+): string {
+  return `${entityType}:${entityId}`;
+}
+
+export function computeRetryDelayMs(retryCount: number): number {
+  if (retryCount <= 0) return 0;
+  const exp = BASE_RETRY_DELAY_MS * Math.pow(2, retryCount - 1);
+  return Math.min(MAX_RETRY_DELAY_MS, exp);
+}
+
+export function getNextRetryAt(mutation: PendingSyncMutation): number {
+  if (mutation.retryCount <= 0 || !mutation.lastAttemptAt) {
+    return mutation.timestamp;
+  }
+  return mutation.lastAttemptAt + computeRetryDelayMs(mutation.retryCount);
+}
+
+export function enqueueSyncMutation(
+  queue: readonly PendingSyncMutation[],
+  input: {
+    entityType: SyncEntityType;
+    entityId: string;
+    operation: SyncMutationOperation;
+    timestamp: number;
+  }
+): PendingSyncMutation[] {
+  const key = buildSyncMutationKey(input.entityType, input.entityId);
+  const existing = queue.find((m) => m.key === key);
+
+  if (existing && existing.timestamp > input.timestamp) {
+    return [...queue];
+  }
+
+  const nextMutation: PendingSyncMutation = {
+    key,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    operation: input.operation,
+    timestamp: input.timestamp,
+    retryCount: 0,
+  };
+
+  const filtered = queue.filter((m) => m.key !== key);
+  return [...filtered, nextMutation];
+}
+
+export function enqueueSyncMutations(
+  queue: readonly PendingSyncMutation[],
+  inputs: ReadonlyArray<{
+    entityType: SyncEntityType;
+    entityId: string;
+    operation: SyncMutationOperation;
+    timestamp: number;
+  }>
+): PendingSyncMutation[] {
+  let next = [...queue];
+  for (const input of inputs) {
+    next = enqueueSyncMutation(next, input);
+  }
+  return next;
+}
+
+function getOperationOrderWeight(mutation: PendingSyncMutation): number {
+  if (mutation.entityType === "collection" && mutation.operation === "upsert") {
+    return 0;
+  }
+  if (mutation.entityType === "item" && mutation.operation === "upsert") {
+    return 1;
+  }
+  if (mutation.entityType === "item" && mutation.operation === "delete") {
+    return 2;
+  }
+  return 3;
+}
+
+export function getReadySyncMutations(
+  queue: readonly PendingSyncMutation[],
+  now: number
+): PendingSyncMutation[] {
+  return queue
+    .filter((m) => getNextRetryAt(m) <= now)
+    .sort((a, b) => {
+      const weightDiff = getOperationOrderWeight(a) - getOperationOrderWeight(b);
+      if (weightDiff !== 0) return weightDiff;
+      return a.timestamp - b.timestamp;
+    });
+}
+
+export function getEarliestNextRetryAt(
+  queue: readonly PendingSyncMutation[]
+): number | null {
+  if (queue.length === 0) return null;
+  let earliest = Infinity;
+  for (const mutation of queue) {
+    const candidate = getNextRetryAt(mutation);
+    if (candidate < earliest) {
+      earliest = candidate;
+    }
+  }
+  return Number.isFinite(earliest) ? earliest : null;
+}
+
+export function markMutationSucceeded(
+  queue: readonly PendingSyncMutation[],
+  key: string,
+  syncedTimestamp: number
+): PendingSyncMutation[] {
+  return queue.filter((m) => {
+    if (m.key !== key) return true;
+    // Keep newer mutations that arrived while the request was in flight
+    return m.timestamp > syncedTimestamp;
+  });
+}
+
+export function markMutationFailed(
+  queue: readonly PendingSyncMutation[],
+  key: string,
+  attemptTimestamp: number,
+  failedAt: number,
+  errorMessage: string
+): PendingSyncMutation[] {
+  return queue.map((m) => {
+    if (m.key !== key) return m;
+    if (m.timestamp > attemptTimestamp) {
+      return m;
+    }
+    return {
+      ...m,
+      retryCount: m.retryCount + 1,
+      lastAttemptAt: failedAt,
+      lastError: errorMessage,
+    };
+  });
+}
+
+export function recordTombstone(
+  tombstones: readonly SyncTombstone[],
+  id: string,
+  timestamp: number
+): SyncTombstone[] {
+  const existing = tombstones.find((t) => t.id === id);
+  const next: SyncTombstone = existing
+    ? {
+        id,
+        deletedAt: Math.max(existing.deletedAt, timestamp),
+        updatedAt: Math.max(existing.updatedAt, timestamp),
+      }
+    : {
+        id,
+        deletedAt: timestamp,
+        updatedAt: timestamp,
+      };
+  return [...tombstones.filter((t) => t.id !== id), next];
+}
+
+export function removeTombstone(
+  tombstones: readonly SyncTombstone[],
+  id: string
+): SyncTombstone[] {
+  return tombstones.filter((t) => t.id !== id);
+}
+
+export function pruneTombstones(
+  tombstones: readonly SyncTombstone[],
+  protectedIds: ReadonlySet<string>,
+  now: number,
+  retentionMs: number = TOMBSTONE_RETENTION_MS
+): SyncTombstone[] {
+  return tombstones.filter(
+    (t) => protectedIds.has(t.id) || now - t.deletedAt <= retentionMs
+  );
+}
+
+export function mergeCollectionsWithTombstones(params: {
+  localCollections: readonly Collection[];
+  localTombstones: readonly SyncTombstone[];
+  remoteRecords: readonly RemoteCollectionRecord[];
+  systemCollection: Collection;
+  pendingCollectionIds?: ReadonlySet<string>;
+  now?: number;
+}): {
+  collections: Collection[];
+  tombstones: SyncTombstone[];
+  collectionsToPush: CollectionPushCandidate[];
+} {
+  const {
+    localCollections,
+    localTombstones,
+    remoteRecords,
+    systemCollection,
+    pendingCollectionIds = new Set<string>(),
+    now = Date.now(),
+  } = params;
+
+  const localLiveMap = new Map<string, Collection>();
+  for (const col of localCollections) {
+    localLiveMap.set(col.id, col);
+  }
+
+  const localTombMap = new Map<string, SyncTombstone>();
+  for (const tomb of localTombstones) {
+    const prev = localTombMap.get(tomb.id);
+    if (!prev || tomb.deletedAt > prev.deletedAt) {
+      localTombMap.set(tomb.id, tomb);
+    }
+  }
+
+  const remoteMap = new Map<string, RemoteCollectionRecord>();
+  for (const rec of remoteRecords) {
+    remoteMap.set(rec.collection.id, rec);
+  }
+
+  const allIds = new Set<string>([
+    ...localLiveMap.keys(),
+    ...localTombMap.keys(),
+    ...remoteMap.keys(),
+  ]);
+
+  const rawLiveCollections: Collection[] = [];
+  const rawTombstones: SyncTombstone[] = [];
+  const pushMap = new Map<string, CollectionPushCandidate>();
+
+  for (const id of allIds) {
+    const localLive = localLiveMap.get(id);
+    const localTomb = localTombMap.get(id);
+    const remote = remoteMap.get(id);
+    const isSystemCol =
+      id === systemCollection.id ||
+      Boolean(localLive?.isSystem) ||
+      Boolean(remote?.collection.isSystem);
+
+    // Resolve local effective state (live vs tombstone)
+    let localState:
+      | { kind: "live"; col: Collection; ts: number }
+      | { kind: "deleted"; ts: number }
+      | null = null;
+
+    if (localLive && localTomb && !isSystemCol) {
+      const liveTs = getEntityUpdatedAt(localLive);
+      const tombTs = Math.max(localTomb.deletedAt, localTomb.updatedAt);
+      if (liveTs > tombTs) {
+        localState = { kind: "live", col: { ...localLive, updatedAt: liveTs, deletedAt: null }, ts: liveTs };
+      } else {
+        localState = { kind: "deleted", ts: tombTs };
+      }
+    } else if (localLive) {
+      const liveTs = getEntityUpdatedAt(localLive);
+      localState = { kind: "live", col: { ...localLive, updatedAt: liveTs, deletedAt: null }, ts: liveTs };
+    } else if (localTomb && !isSystemCol) {
+      localState = {
+        kind: "deleted",
+        ts: Math.max(localTomb.deletedAt, localTomb.updatedAt),
+      };
+    }
+
+    // Resolve remote effective state
+    let remoteState:
+      | { kind: "live"; col: Collection; ts: number }
+      | { kind: "deleted"; col: Collection; ts: number }
+      | null = null;
+
+    if (remote) {
+      const baseTs = Math.max(remote.updatedAt, getEntityUpdatedAt(remote.collection));
+      if (remote.deletedAt !== null && !isSystemCol) {
+        const delTs = Math.max(remote.deletedAt, baseTs);
+        remoteState = { kind: "deleted", col: remote.collection, ts: delTs };
+      } else {
+        remoteState = {
+          kind: "live",
+          col: { ...remote.collection, updatedAt: baseTs, deletedAt: null },
+          ts: baseTs,
+        };
+      }
+    }
+
+    if (localState && remoteState) {
+      if (localState.kind === "deleted" && remoteState.kind === "deleted") {
+        const maxTs = Math.max(localState.ts, remoteState.ts);
+        rawTombstones.push({ id, deletedAt: maxTs, updatedAt: maxTs });
+        if (localState.ts > remoteState.ts) {
+          pushMap.set(id, {
+            collection: remoteState.col,
+            updatedAt: localState.ts,
+            deletedAt: localState.ts,
+          });
+        }
+      } else if (localState.kind === "deleted" && remoteState.kind === "live") {
+        // Delete wins when newer or equal timestamp
+        if (localState.ts >= remoteState.ts) {
+          rawTombstones.push({ id, deletedAt: localState.ts, updatedAt: localState.ts });
+          pushMap.set(id, {
+            collection: remoteState.col,
+            updatedAt: localState.ts,
+            deletedAt: localState.ts,
+          });
+        } else {
+          rawLiveCollections.push(remoteState.col);
+        }
+      } else if (localState.kind === "live" && remoteState.kind === "deleted") {
+        if (localState.ts > remoteState.ts) {
+          rawLiveCollections.push(localState.col);
+          pushMap.set(id, {
+            collection: localState.col,
+            updatedAt: localState.ts,
+            deletedAt: null,
+          });
+        } else {
+          rawTombstones.push({ id, deletedAt: remoteState.ts, updatedAt: remoteState.ts });
+        }
+      } else if (localState.kind === "live" && remoteState.kind === "live") {
+        if (localState.ts >= remoteState.ts) {
+          rawLiveCollections.push(localState.col);
+          if (localState.ts > remoteState.ts || pendingCollectionIds.has(id)) {
+            pushMap.set(id, {
+              collection: localState.col,
+              updatedAt: localState.ts,
+              deletedAt: null,
+            });
+          }
+        } else {
+          rawLiveCollections.push(remoteState.col);
+        }
+      }
+    } else if (localState) {
+      if (localState.kind === "live") {
+        rawLiveCollections.push(localState.col);
+        pushMap.set(id, {
+          collection: localState.col,
+          updatedAt: localState.ts,
+          deletedAt: null,
+        });
+      } else {
+        rawTombstones.push({ id, deletedAt: localState.ts, updatedAt: localState.ts });
+      }
+    } else if (remoteState) {
+      if (remoteState.kind === "live") {
+        rawLiveCollections.push(remoteState.col);
+      } else {
+        rawTombstones.push({ id, deletedAt: remoteState.ts, updatedAt: remoteState.ts });
+      }
+    }
+  }
+
+  let mergedCollections = sanitizeCollectionHierarchy(rawLiveCollections);
+  if (
+    !mergedCollections.some(
+      (c) => c.id === systemCollection.id || c.isSystem
+    )
+  ) {
+    mergedCollections = [
+      { ...systemCollection, updatedAt: systemCollection.createdAt, deletedAt: null },
+      ...mergedCollections,
+    ];
+    pushMap.set(systemCollection.id, {
+      collection: mergedCollections[0],
+      updatedAt: getEntityUpdatedAt(mergedCollections[0]),
+      deletedAt: null,
+    });
+  }
+
+  // Ensure hierarchy repairs (e.g. flattened parentId after parent deletion) sync back up
+  const preSanitizeParentMap = new Map(
+    rawLiveCollections.map((c) => [c.id, c.parentId ?? null])
+  );
+  mergedCollections = mergedCollections.map((col) => {
+    const prevParent = preSanitizeParentMap.get(col.id);
+    if (prevParent !== undefined && prevParent !== (col.parentId ?? null)) {
+      const updated = { ...col, updatedAt: Math.max(getEntityUpdatedAt(col), now) };
+      pushMap.set(updated.id, {
+        collection: updated,
+        updatedAt: updated.updatedAt,
+        deletedAt: null,
+      });
+      return updated;
+    }
+    return col;
+  });
+
+  const prunedTombstones = pruneTombstones(rawTombstones, pendingCollectionIds, now);
+
+  return {
+    collections: mergedCollections,
+    tombstones: prunedTombstones,
+    collectionsToPush: Array.from(pushMap.values()),
+  };
+}
+
+export function mergeItemsWithTombstones(params: {
+  localItems: readonly SavedItem[];
+  localTombstones: readonly SyncTombstone[];
+  remoteRecords: readonly RemoteItemRecord[];
+  validCollectionIds: ReadonlySet<string>;
+  fallbackCollectionId: string;
+  pendingItemIds?: ReadonlySet<string>;
+  now?: number;
+}): {
+  items: SavedItem[];
+  tombstones: SyncTombstone[];
+  itemsToPush: ItemPushCandidate[];
+} {
+  const {
+    localItems,
+    localTombstones,
+    remoteRecords,
+    validCollectionIds,
+    fallbackCollectionId,
+    pendingItemIds = new Set<string>(),
+    now = Date.now(),
+  } = params;
+
+  const localLiveMap = new Map<string, SavedItem>();
+  for (const item of localItems) {
+    localLiveMap.set(item.id, item);
+  }
+
+  const localTombMap = new Map<string, SyncTombstone>();
+  for (const tomb of localTombstones) {
+    const prev = localTombMap.get(tomb.id);
+    if (!prev || tomb.deletedAt > prev.deletedAt) {
+      localTombMap.set(tomb.id, tomb);
+    }
+  }
+
+  const remoteMap = new Map<string, RemoteItemRecord>();
+  for (const rec of remoteRecords) {
+    remoteMap.set(rec.item.id, rec);
+  }
+
+  const allIds = new Set<string>([
+    ...localLiveMap.keys(),
+    ...localTombMap.keys(),
+    ...remoteMap.keys(),
+  ]);
+
+  const mergedItems: SavedItem[] = [];
+  const rawTombstones: SyncTombstone[] = [];
+  const pushMap = new Map<string, ItemPushCandidate>();
+
+  for (const id of allIds) {
+    const localLive = localLiveMap.get(id);
+    const localTomb = localTombMap.get(id);
+    const remote = remoteMap.get(id);
+
+    let localState:
+      | { kind: "live"; item: SavedItem; ts: number }
+      | { kind: "deleted"; ts: number }
+      | null = null;
+
+    if (localLive && localTomb) {
+      const liveTs = getEntityUpdatedAt(localLive);
+      const tombTs = Math.max(localTomb.deletedAt, localTomb.updatedAt);
+      if (liveTs > tombTs) {
+        localState = {
+          kind: "live",
+          item: { ...localLive, updatedAt: liveTs, deletedAt: null },
+          ts: liveTs,
+        };
+      } else {
+        localState = { kind: "deleted", ts: tombTs };
+      }
+    } else if (localLive) {
+      const liveTs = getEntityUpdatedAt(localLive);
+      localState = {
+        kind: "live",
+        item: { ...localLive, updatedAt: liveTs, deletedAt: null },
+        ts: liveTs,
+      };
+    } else if (localTomb) {
+      localState = {
+        kind: "deleted",
+        ts: Math.max(localTomb.deletedAt, localTomb.updatedAt),
+      };
+    }
+
+    let remoteState:
+      | { kind: "live"; item: SavedItem; ts: number }
+      | { kind: "deleted"; item: SavedItem; ts: number }
+      | null = null;
+
+    if (remote) {
+      const baseTs = Math.max(remote.updatedAt, getEntityUpdatedAt(remote.item));
+      if (remote.deletedAt !== null) {
+        const delTs = Math.max(remote.deletedAt, baseTs);
+        remoteState = { kind: "deleted", item: remote.item, ts: delTs };
+      } else {
+        remoteState = {
+          kind: "live",
+          item: { ...remote.item, updatedAt: baseTs, deletedAt: null },
+          ts: baseTs,
+        };
+      }
+    }
+
+    let winningLive: SavedItem | null = null;
+    let shouldPushLive = false;
+
+    if (localState && remoteState) {
+      if (localState.kind === "deleted" && remoteState.kind === "deleted") {
+        const maxTs = Math.max(localState.ts, remoteState.ts);
+        rawTombstones.push({ id, deletedAt: maxTs, updatedAt: maxTs });
+        if (localState.ts > remoteState.ts) {
+          pushMap.set(id, {
+            item: remoteState.item,
+            updatedAt: localState.ts,
+            deletedAt: localState.ts,
+          });
+        }
+      } else if (localState.kind === "deleted" && remoteState.kind === "live") {
+        if (localState.ts >= remoteState.ts) {
+          rawTombstones.push({ id, deletedAt: localState.ts, updatedAt: localState.ts });
+          pushMap.set(id, {
+            item: remoteState.item,
+            updatedAt: localState.ts,
+            deletedAt: localState.ts,
+          });
+        } else {
+          winningLive = remoteState.item;
+        }
+      } else if (localState.kind === "live" && remoteState.kind === "deleted") {
+        if (localState.ts > remoteState.ts) {
+          winningLive = localState.item;
+          shouldPushLive = true;
+        } else {
+          rawTombstones.push({ id, deletedAt: remoteState.ts, updatedAt: remoteState.ts });
+        }
+      } else if (localState.kind === "live" && remoteState.kind === "live") {
+        if (localState.ts >= remoteState.ts) {
+          winningLive = localState.item;
+          shouldPushLive =
+            localState.ts > remoteState.ts || pendingItemIds.has(id);
+        } else {
+          winningLive = remoteState.item;
+        }
+      }
+    } else if (localState) {
+      if (localState.kind === "live") {
+        winningLive = localState.item;
+        shouldPushLive = true;
+      } else {
+        rawTombstones.push({ id, deletedAt: localState.ts, updatedAt: localState.ts });
+      }
+    } else if (remoteState) {
+      if (remoteState.kind === "live") {
+        winningLive = remoteState.item;
+      } else {
+        rawTombstones.push({ id, deletedAt: remoteState.ts, updatedAt: remoteState.ts });
+      }
+    }
+
+    if (winningLive) {
+      let resolved = winningLive;
+      if (!validCollectionIds.has(resolved.collectionId)) {
+        resolved = {
+          ...resolved,
+          collectionId: fallbackCollectionId,
+          updatedAt: Math.max(getEntityUpdatedAt(resolved), now),
+        };
+        shouldPushLive = true;
+      }
+      mergedItems.push(resolved);
+      if (shouldPushLive) {
+        pushMap.set(id, {
+          item: resolved,
+          updatedAt: getEntityUpdatedAt(resolved),
+          deletedAt: null,
+        });
+      }
+    }
+  }
+
+  mergedItems.sort((a, b) => b.createdAt - a.createdAt);
+  const prunedTombstones = pruneTombstones(rawTombstones, pendingItemIds, now);
+
+  return {
+    items: mergedItems,
+    tombstones: prunedTombstones,
+    itemsToPush: Array.from(pushMap.values()),
+  };
+}

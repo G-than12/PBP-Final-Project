@@ -36,8 +36,8 @@ import {
   verifySignupOtp,
   resendSignupOtp,
   translateAuthError,
-  syncAllWithSupabase,
 } from "../src/services/supabaseSync";
+import { runFullCloudSync } from "../src/services/cloudSyncCoordinator";
 
 const MAX_LOGIN_ATTEMPTS = 3;
 const LOCKOUT_DURATION_SECONDS = 30;
@@ -51,11 +51,7 @@ export default function AuthScreen() {
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
-  const settings = useSimpanInStore((state) => state.settings);
   const setCloudSync = useSimpanInStore((state) => state.setCloudSync);
-  const collections = useSimpanInStore((state) => state.collections);
-  const items = useSimpanInStore((state) => state.items);
-  const importDatabase = useSimpanInStore((state) => state.importDatabase);
 
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -155,14 +151,7 @@ export default function AuthScreen() {
         setFailedAttempts(0);
         setLockoutSeconds(0);
         setCloudSync(true);
-        const merged = await syncAllWithSupabase(collections, items, {
-          ...settings,
-          cloudSyncEnabled: true,
-        });
-        importDatabase({
-          collections: merged.collections,
-          items: merged.items,
-        });
+        await runFullCloudSync({ enableCloudSync: true });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         finishAuthNavigation();
       } else {
@@ -178,10 +167,7 @@ export default function AuthScreen() {
           );
         } else if (res.user) {
           setCloudSync(true);
-          await syncAllWithSupabase(collections, items, {
-            ...settings,
-            cloudSyncEnabled: true,
-          });
+          await runFullCloudSync({ enableCloudSync: true });
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           finishAuthNavigation();
         } else {
@@ -248,14 +234,7 @@ export default function AuthScreen() {
     try {
       await verifySignupOtp(email, cleanOtp);
       setCloudSync(true);
-      const merged = await syncAllWithSupabase(collections, items, {
-        ...settings,
-        cloudSyncEnabled: true,
-      });
-      importDatabase({
-        collections: merged.collections,
-        items: merged.items,
-      });
+      await runFullCloudSync({ enableCloudSync: true });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       finishAuthNavigation();
     } catch (err: any) {

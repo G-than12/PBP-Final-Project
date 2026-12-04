@@ -6,6 +6,8 @@ export interface Collection {
   isSystem?: boolean;
   parentId?: string | null; // Unlimited nested subcollections
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number | null;
 }
 
 export interface SavedItem {
@@ -20,6 +22,8 @@ export interface SavedItem {
   tags: string[];
   notes: string;
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number | null;
   image?: string;
   author?: string;
   deadline?: number | null; // Unix timestamp in ms
@@ -37,5 +41,26 @@ export interface AppSettings {
   autoExtractMetadata: boolean;
   notificationsEnabled: boolean;
   lastBackupDate?: string;
+  lastCloudSyncAt?: number | null;
+}
+
+export interface SyncTombstone {
+  id: string;
+  deletedAt: number;
+  updatedAt: number;
+}
+
+export type SyncEntityType = "collection" | "item";
+export type SyncMutationOperation = "upsert" | "delete";
+
+export interface PendingSyncMutation {
+  key: string;
+  entityType: SyncEntityType;
+  entityId: string;
+  operation: SyncMutationOperation;
+  timestamp: number;
+  retryCount: number;
+  lastAttemptAt?: number;
+  lastError?: string;
 }
 

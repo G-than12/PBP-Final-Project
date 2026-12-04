@@ -1,13 +1,63 @@
-import { Collection, SavedItem, AppSettings } from "../types/models";
+import { Collection, SavedItem, AppSettings, SyncTombstone } from "../types/models";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
-import { sanitizeCollectionHierarchy } from "../utils/collectionHierarchy";
+import {
+  RemoteCollectionRecord,
+  RemoteItemRecord,
+  getEntityUpdatedAt,
+  mergeCollectionsWithTombstones,
+  mergeItemsWithTombstones,
+  parseTimestampMs,
+} from "../utils/syncMerge";
 
 export interface SupabaseUserInfo {
   id: string;
   email: string;
 }
 
-function mapCollectionToRow(col: Collection, userId: string) {
+const DEFAULT_SYSTEM_COLLECTION: Collection = {
+  id: "inbox",
+  name: "Utama",
+  color: "#8FC9FF",
+  icon: "archive",
+  isSystem: true,
+  parentId: null,
+  createdAt: 1700000000000,
+};
+
+function isMissingDeletedAtColumnError(err: any): boolean {
+  const code = String(err?.code || "").toUpperCase();
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    msg.includes("deleted_at") &&
+    (code === "42703" ||
+      code === "PGRST204" ||
+      msg.includes("column") ||
+      msg.includes("schema cache"))
+  );
+}
+
+function mapSupabaseSyncError(err: any): Error {
+  if (isMissingDeletedAtColumnError(err)) {
+    return new Error(
+      "Kolom deleted_at belum ada di tabel Supabase. Jalankan ulang file supabase/schema.sql di SQL Editor Supabase."
+    );
+  }
+  return err instanceof Error
+    ? err
+    : new Error(err?.message || "Terjadi kesalahan sinkronisasi cloud.");
+}
+
+function mapCollectionToRow(
+  col: Collection,
+  userId: string,
+  options?: { updatedAt?: number; deletedAt?: number | null }
+) {
+  const updatedAt = options?.updatedAt ?? getEntityUpdatedAt(col);
+  const deletedAt =
+    options && "deletedAt" in options
+      ? options.deletedAt ?? null
+      : col.deletedAt ?? null;
+
   return {
     id: col.id,
     user_id: userId,
@@ -17,22 +67,44 @@ function mapCollectionToRow(col: Collection, userId: string) {
     is_system: Boolean(col.isSystem),
     parent_id: col.parentId ?? null,
     created_at: col.createdAt,
+    updated_at: new Date(updatedAt).toISOString(),
+    deleted_at: deletedAt !== null ? new Date(deletedAt).toISOString() : null,
   };
 }
 
-function mapRowToCollection(row: any): Collection {
+function mapRowToCollectionRecord(row: any): RemoteCollectionRecord {
+  const createdAt = parseTimestampMs(row.created_at) ?? Date.now();
+  const deletedAt = parseTimestampMs(row.deleted_at);
+  const updatedAt = parseTimestampMs(row.updated_at) ?? deletedAt ?? createdAt;
+
   return {
-    id: String(row.id),
-    name: String(row.name || "Koleksi"),
-    color: String(row.color || "#8FC9FF"),
-    icon: String(row.icon || "folder"),
-    isSystem: Boolean(row.is_system),
-    parentId: row.parent_id ?? null,
-    createdAt: Number(row.created_at) || Date.now(),
+    collection: {
+      id: String(row.id),
+      name: String(row.name || "Koleksi"),
+      color: String(row.color || "#8FC9FF"),
+      icon: String(row.icon || "folder"),
+      isSystem: Boolean(row.is_system),
+      parentId: row.parent_id ?? null,
+      createdAt,
+      updatedAt,
+      deletedAt: deletedAt ?? null,
+    },
+    updatedAt,
+    deletedAt,
   };
 }
 
-function mapItemToRow(item: SavedItem, userId: string) {
+function mapItemToRow(
+  item: SavedItem,
+  userId: string,
+  options?: { updatedAt?: number; deletedAt?: number | null }
+) {
+  const updatedAt = options?.updatedAt ?? getEntityUpdatedAt(item);
+  const deletedAt =
+    options && "deletedAt" in options
+      ? options.deletedAt ?? null
+      : item.deletedAt ?? null;
+
   return {
     id: item.id,
     user_id: userId,
@@ -51,30 +123,45 @@ function mapItemToRow(item: SavedItem, userId: string) {
     reminder_timing: item.reminderTiming ?? null,
     custom_reminder_time: item.customReminderTime ?? null,
     created_at: item.createdAt,
+    updated_at: new Date(updatedAt).toISOString(),
+    deleted_at: deletedAt !== null ? new Date(deletedAt).toISOString() : null,
   };
 }
 
-function mapRowToItem(row: any): SavedItem {
+function mapRowToItemRecord(row: any): RemoteItemRecord {
+  const createdAt = parseTimestampMs(row.created_at) ?? Date.now();
+  const deletedAt = parseTimestampMs(row.deleted_at);
+  const updatedAt = parseTimestampMs(row.updated_at) ?? deletedAt ?? createdAt;
+
   return {
-    id: String(row.id),
-    url: String(row.url),
-    title: String(row.title || row.url),
-    description: String(row.description || ""),
-    source: String(row.source || "Web"),
-    collectionId: String(row.collection_id || "inbox"),
-    isPinned: Boolean(row.is_pinned),
-    isReviewed: Boolean(row.is_reviewed),
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    notes: String(row.notes || ""),
-    image: row.image ?? undefined,
-    author: row.author ?? undefined,
-    deadline: row.deadline !== null && row.deadline !== undefined ? Number(row.deadline) : null,
-    reminderTiming: row.reminder_timing ?? null,
-    customReminderTime:
-      row.custom_reminder_time !== null && row.custom_reminder_time !== undefined
-        ? Number(row.custom_reminder_time)
-        : null,
-    createdAt: Number(row.created_at) || Date.now(),
+    item: {
+      id: String(row.id),
+      url: String(row.url),
+      title: String(row.title || row.url),
+      description: String(row.description || ""),
+      source: String(row.source || "Web"),
+      collectionId: String(row.collection_id || "inbox"),
+      isPinned: Boolean(row.is_pinned),
+      isReviewed: Boolean(row.is_reviewed),
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      notes: String(row.notes || ""),
+      image: row.image ?? undefined,
+      author: row.author ?? undefined,
+      deadline:
+        row.deadline !== null && row.deadline !== undefined
+          ? Number(row.deadline)
+          : null,
+      reminderTiming: row.reminder_timing ?? null,
+      customReminderTime:
+        row.custom_reminder_time !== null && row.custom_reminder_time !== undefined
+          ? Number(row.custom_reminder_time)
+          : null,
+      createdAt,
+      updatedAt,
+      deletedAt: deletedAt ?? null,
+    },
+    updatedAt,
+    deletedAt,
   };
 }
 
@@ -191,8 +278,20 @@ export async function signOutSupabase(): Promise<void> {
 export async function syncAllWithSupabase(
   localCollections: Collection[],
   localItems: SavedItem[],
-  localSettings: AppSettings
-): Promise<{ collections: Collection[]; items: SavedItem[] }> {
+  localSettings: AppSettings,
+  options?: {
+    deletedCollections?: SyncTombstone[];
+    deletedItems?: SyncTombstone[];
+    pendingCollectionIds?: ReadonlySet<string>;
+    pendingItemIds?: ReadonlySet<string>;
+    systemCollection?: Collection;
+  }
+): Promise<{
+  collections: Collection[];
+  items: SavedItem[];
+  deletedCollections: SyncTombstone[];
+  deletedItems: SyncTombstone[];
+}> {
   const client = getSupabaseClient();
   if (!client || !isSupabaseConfigured) {
     throw new Error("Supabase belum dikonfigurasi.");
@@ -208,45 +307,71 @@ export async function syncAllWithSupabase(
     client.from("saved_items").select("*").eq("user_id", userId),
   ]);
 
-  if (colsRes.error) throw colsRes.error;
-  if (itemsRes.error) throw itemsRes.error;
+  if (colsRes.error) throw mapSupabaseSyncError(colsRes.error);
+  if (itemsRes.error) throw mapSupabaseSyncError(itemsRes.error);
 
-  const remoteCols = (colsRes.data || []).map(mapRowToCollection);
-  const remoteItems = (itemsRes.data || []).map(mapRowToItem);
+  const remoteColRecords = (colsRes.data || []).map(mapRowToCollectionRecord);
+  const remoteItemRecords = (itemsRes.data || []).map(mapRowToItemRecord);
 
-  // Merge by ID (local edits take precedence when same ID exists)
-  const colMap = new Map<string, Collection>();
-  remoteCols.forEach((c) => colMap.set(c.id, c));
-  localCollections.forEach((c) => colMap.set(c.id, c));
-  const mergedCollections = sanitizeCollectionHierarchy(Array.from(colMap.values()));
+  const systemCollection =
+    options?.systemCollection ||
+    localCollections.find((c) => c.id === "inbox" || c.isSystem) ||
+    DEFAULT_SYSTEM_COLLECTION;
 
-  const itemMap = new Map<string, SavedItem>();
-  remoteItems.forEach((it) => itemMap.set(it.id, it));
-  localItems.forEach((it) => itemMap.set(it.id, it));
-  const mergedItems = Array.from(itemMap.values()).sort(
-    (a, b) => b.createdAt - a.createdAt
-  );
+  const colMerge = mergeCollectionsWithTombstones({
+    localCollections,
+    localTombstones: options?.deletedCollections || [],
+    remoteRecords: remoteColRecords,
+    systemCollection,
+    pendingCollectionIds: options?.pendingCollectionIds,
+  });
 
-  // Push merged state back to Supabase
-  if (mergedCollections.length > 0) {
+  const validColIds = new Set(colMerge.collections.map((c) => c.id));
+  const fallbackCollectionId =
+    colMerge.collections.find((c) => c.id === systemCollection.id || c.isSystem)?.id ||
+    colMerge.collections[0]?.id ||
+    systemCollection.id;
+
+  const itemMerge = mergeItemsWithTombstones({
+    localItems,
+    localTombstones: options?.deletedItems || [],
+    remoteRecords: remoteItemRecords,
+    validCollectionIds: validColIds,
+    fallbackCollectionId,
+    pendingItemIds: options?.pendingItemIds,
+  });
+
+  if (colMerge.collectionsToPush.length > 0) {
     const { error } = await client
       .from("collections")
-      .upsert(mergedCollections.map((c) => mapCollectionToRow(c, userId)), {
-        onConflict: "user_id,id",
-      });
-    if (error) throw error;
+      .upsert(
+        colMerge.collectionsToPush.map((c) =>
+          mapCollectionToRow(c.collection, userId, {
+            updatedAt: c.updatedAt,
+            deletedAt: c.deletedAt,
+          })
+        ),
+        { onConflict: "user_id,id" }
+      );
+    if (error) throw mapSupabaseSyncError(error);
   }
 
-  if (mergedItems.length > 0) {
+  if (itemMerge.itemsToPush.length > 0) {
     const { error } = await client
       .from("saved_items")
-      .upsert(mergedItems.map((it) => mapItemToRow(it, userId)), {
-        onConflict: "user_id,id",
-      });
-    if (error) throw error;
+      .upsert(
+        itemMerge.itemsToPush.map((it) =>
+          mapItemToRow(it.item, userId, {
+            updatedAt: it.updatedAt,
+            deletedAt: it.deletedAt,
+          })
+        ),
+        { onConflict: "user_id,id" }
+      );
+    if (error) throw mapSupabaseSyncError(error);
   }
 
-  await client.from("user_settings").upsert(
+  const { error: settingsErr } = await client.from("user_settings").upsert(
     {
       user_id: userId,
       dark_mode: localSettings.darkMode,
@@ -257,11 +382,17 @@ export async function syncAllWithSupabase(
     },
     { onConflict: "user_id" }
   );
+  if (settingsErr) throw mapSupabaseSyncError(settingsErr);
 
-  return { collections: mergedCollections, items: mergedItems };
+  return {
+    collections: colMerge.collections,
+    items: itemMerge.items,
+    deletedCollections: colMerge.tombstones,
+    deletedItems: itemMerge.tombstones,
+  };
 }
 
-async function getActiveSyncUserId(): Promise<string | null> {
+export async function getActiveSyncUserId(): Promise<string | null> {
   const client = getSupabaseClient();
   if (!client) return null;
   try {
@@ -274,40 +405,70 @@ async function getActiveSyncUserId(): Promise<string | null> {
 
 export async function pushCollectionToSupabase(col: Collection): Promise<void> {
   const client = getSupabaseClient();
+  if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
-  if (!client || !userId) return;
-  await client
+  if (!userId) throw new Error("Sesi cloud belum aktif.");
+
+  const { error } = await client
     .from("collections")
-    .upsert(mapCollectionToRow(col, userId), { onConflict: "user_id,id" });
+    .upsert(mapCollectionToRow(col, userId, { deletedAt: null }), {
+      onConflict: "user_id,id",
+    });
+  if (error) throw mapSupabaseSyncError(error);
 }
 
-export async function deleteCollectionFromSupabase(collectionId: string): Promise<void> {
+export async function deleteCollectionFromSupabase(
+  collectionId: string,
+  deletedAt: number = Date.now()
+): Promise<void> {
   const client = getSupabaseClient();
+  if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
-  if (!client || !userId) return;
-  await client
+  if (!userId) throw new Error("Sesi cloud belum aktif.");
+
+  const isoDeleted = new Date(deletedAt).toISOString();
+  const { error } = await client
     .from("collections")
-    .delete()
+    .update({
+      deleted_at: isoDeleted,
+      updated_at: isoDeleted,
+    })
     .eq("user_id", userId)
     .eq("id", collectionId);
+  if (error) throw mapSupabaseSyncError(error);
 }
 
 export async function pushItemToSupabase(item: SavedItem): Promise<void> {
   const client = getSupabaseClient();
+  if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
-  if (!client || !userId) return;
-  await client
+  if (!userId) throw new Error("Sesi cloud belum aktif.");
+
+  const { error } = await client
     .from("saved_items")
-    .upsert(mapItemToRow(item, userId), { onConflict: "user_id,id" });
+    .upsert(mapItemToRow(item, userId, { deletedAt: null }), {
+      onConflict: "user_id,id",
+    });
+  if (error) throw mapSupabaseSyncError(error);
 }
 
-export async function deleteItemFromSupabase(itemId: string): Promise<void> {
+export async function deleteItemFromSupabase(
+  itemId: string,
+  deletedAt: number = Date.now()
+): Promise<void> {
   const client = getSupabaseClient();
+  if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
-  if (!client || !userId) return;
-  await client
+  if (!userId) throw new Error("Sesi cloud belum aktif.");
+
+  const isoDeleted = new Date(deletedAt).toISOString();
+  const { error } = await client
     .from("saved_items")
-    .delete()
+    .update({
+      deleted_at: isoDeleted,
+      updated_at: isoDeleted,
+    })
     .eq("user_id", userId)
     .eq("id", itemId);
+  if (error) throw mapSupabaseSyncError(error);
 }

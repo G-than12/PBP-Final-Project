@@ -35,8 +35,8 @@ import {
   SupabaseUserInfo,
   getCurrentSupabaseUser,
   signOutSupabase,
-  syncAllWithSupabase,
 } from "../../src/services/supabaseSync";
+import { runFullCloudSync } from "../../src/services/cloudSyncCoordinator";
 
 export default function CloudSyncScreen() {
   const router = useRouter();
@@ -47,13 +47,25 @@ export default function CloudSyncScreen() {
   const settings = useSimpanInStore((state) => state.settings);
   const cloudSyncEnabled = settings.cloudSyncEnabled;
   const setCloudSync = useSimpanInStore((state) => state.setCloudSync);
-  const items = useSimpanInStore((state) => state.items);
-  const collections = useSimpanInStore((state) => state.collections);
-  const importDatabase = useSimpanInStore((state) => state.importDatabase);
+  const pendingSyncQueue = useSimpanInStore((state) => state.pendingSyncQueue);
+  const clearPendingSyncQueue = useSimpanInStore(
+    (state) => state.clearPendingSyncQueue
+  );
 
   const [user, setUser] = useState<SupabaseUserInfo | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncTime, setLastSyncTime] = useState<string>("Belum pernah");
+
+  const lastSyncTime = settings.lastCloudSyncAt
+    ? new Date(settings.lastCloudSyncAt).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "Belum pernah";
+
+  const latestQueueError =
+    pendingSyncQueue.find((m) => Boolean(m.lastError))?.lastError || null;
 
   useFocusEffect(
     useCallback(() => {
@@ -66,20 +78,11 @@ export default function CloudSyncScreen() {
   const runFullSync = async () => {
     setIsSyncing(true);
     try {
-      const merged = await syncAllWithSupabase(collections, items, settings);
-      importDatabase({
-        collections: merged.collections,
-        items: merged.items,
-      });
-      const timeStr = new Date().toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      setLastSyncTime(`Hari ini, ${timeStr}`);
+      const merged = await runFullCloudSync({ enableCloudSync: true });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert(
         "Sinkronisasi Berhasil",
-        `${merged.collections.length} koleksi dan ${merged.items.length} tautan telah diselaraskan dengan cloud.`
+        `${merged.collectionsCount} koleksi dan ${merged.itemsCount} tautan telah diselaraskan dengan cloud.`
       );
     } catch (err: any) {
       Alert.alert("Gagal Sinkronisasi", err?.message || "Periksa koneksi internet Anda.");
@@ -93,7 +96,7 @@ export default function CloudSyncScreen() {
     await signOutSupabase();
     setUser(null);
     setCloudSync(false);
-    setLastSyncTime("Belum pernah");
+    clearPendingSyncQueue();
   };
 
   const handleToggleSync = (val: boolean) => {
@@ -281,6 +284,39 @@ export default function CloudSyncScreen() {
                 {lastSyncTime}
               </Text>
             </View>
+
+            {/* Offline Queue Status Row */}
+            <View style={styles.statusRow}>
+              <Text style={[styles.statusLabel, { color: theme.textMuted }]}>
+                Antrean offline
+              </Text>
+              <Text
+                style={[
+                  styles.statusValue,
+                  {
+                    color:
+                      pendingSyncQueue.length > 0
+                        ? isDark
+                          ? "#F4C430"
+                          : "#9A6700"
+                        : theme.text,
+                  },
+                ]}
+              >
+                {pendingSyncQueue.length > 0
+                  ? `${pendingSyncQueue.length} menunggu retry`
+                  : "Bersih"}
+              </Text>
+            </View>
+
+            {latestQueueError && pendingSyncQueue.length > 0 && (
+              <Text
+                style={[styles.queueErrorNote, { color: "#EF4444" }]}
+                numberOfLines={2}
+              >
+                Catatan terakhir: {latestQueueError}
+              </Text>
+            )}
 
             {/* Manual Sync Trigger */}
             <View style={styles.syncBtnContainer}>
@@ -486,6 +522,12 @@ const styles = StyleSheet.create({
   },
   syncBtnContainer: {
     marginTop: 4,
+  },
+  queueErrorNote: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    marginBottom: 10,
+    lineHeight: 16,
   },
   featureItem: {
     flexDirection: "row",

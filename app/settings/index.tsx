@@ -79,6 +79,9 @@ export default function SettingsMainScreen() {
   const [accountUser, setAccountUser] = useState<SupabaseUserInfo | null>(null);
   const [isCheckingAccount, setIsCheckingAccount] = useState(true);
   const setCloudSync = useSimpanInStore((state) => state.setCloudSync);
+  const clearPendingSyncQueue = useSimpanInStore(
+    (state) => state.clearPendingSyncQueue
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -104,6 +107,7 @@ export default function SettingsMainScreen() {
     await signOutSupabase();
     setAccountUser(null);
     setCloudSync(false);
+    clearPendingSyncQueue();
   };
 
   const theme = isDark ? THEME_DARK : THEME_LIGHT;

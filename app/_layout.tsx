@@ -6,8 +6,10 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { View, StyleSheet, Platform } from "react-native";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
+import { useCloudSyncLifecycle } from "../src/services/cloudSyncCoordinator";
 
 export default function RootLayout() {
+  useCloudSyncLifecycle();
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
@@ -25,6 +27,15 @@ export default function RootLayout() {
       input:focus,
       textarea:focus {
         outline: none !important;
+      }
+      * {
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+      }
+      *::-webkit-scrollbar {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
       }
     `;
     document.head.appendChild(style);
