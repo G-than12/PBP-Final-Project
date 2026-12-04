@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
 import { NEO_SHADOW_LG, THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 import { NeoButton } from "./NeoButton";
+import { useModalTransition } from "./useModalTransition";
 
 interface NeoConfirmModalProps {
   visible: boolean;
@@ -34,31 +35,46 @@ export function NeoConfirmModal({
 }: NeoConfirmModalProps) {
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
-  const popAnim = useRef(new Animated.Value(0)).current;
+  const { isRendered, progress } = useModalTransition(visible, {
+    enterType: "spring",
+    tension: 88,
+    friction: 8,
+    exitDurationMs: 180,
+  });
 
-  useEffect(() => {
-    if (visible) {
-      popAnim.setValue(0);
-      Animated.spring(popAnim, {
-        toValue: 1,
-        tension: 85,
-        friction: 7,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [visible]);
+  // Preserve content during close animation if parent clears target immediately
+  const cachedPropsRef = useRef({
+    title,
+    message,
+    confirmText,
+    cancelText,
+    isDestructive,
+  });
+  if (visible) {
+    cachedPropsRef.current = {
+      title,
+      message,
+      confirmText,
+      cancelText,
+      isDestructive,
+    };
+  }
+  const active = cachedPropsRef.current;
 
-  if (!visible) return null;
+  if (!isRendered) return null;
 
   return (
     <Modal
       key={isDark ? "dark" : "light"}
-      visible={visible}
+      visible={isRendered}
       transparent
       animationType="none"
       onRequestClose={onCancel}
     >
-      <Animated.View style={[styles.overlay, { opacity: popAnim }]}>
+      <Animated.View
+        pointerEvents={visible ? "auto" : "none"}
+        style={[styles.overlay, { opacity: progress }]}
+      >
         {/* Backdrop touchable to close */}
         <TouchableWithoutFeedback onPress={onCancel}>
           <View style={StyleSheet.absoluteFill} />
@@ -72,7 +88,7 @@ export function NeoConfirmModal({
               borderColor: isDark ? "#4A4640" : "#000000",
               transform: [
                 {
-                  scale: popAnim.interpolate({
+                  scale: progress.interpolate({
                     inputRange: [0, 1],
                     outputRange: [0.88, 1],
                   }),
@@ -82,9 +98,9 @@ export function NeoConfirmModal({
             NEO_SHADOW_LG,
           ]}
         >
-          <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+          <Text style={[styles.title, { color: theme.text }]}>{active.title}</Text>
           <Text style={[styles.message, { color: theme.textMuted }]}>
-            {message}
+            {active.message}
           </Text>
 
           <View style={styles.btnRow}>
@@ -93,15 +109,15 @@ export function NeoConfirmModal({
               onPress={onCancel}
               style={styles.btn}
             >
-              {cancelText}
+              {active.cancelText}
             </NeoButton>
 
             <NeoButton
-              variant={isDestructive ? "danger" : "primary"}
+              variant={active.isDestructive ? "danger" : "primary"}
               onPress={onConfirm}
               style={styles.btn}
             >
-              {confirmText}
+              {active.confirmText}
             </NeoButton>
           </View>
         </Animated.View>

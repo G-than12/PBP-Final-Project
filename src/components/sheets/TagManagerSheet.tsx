@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   View,
   Text,
@@ -34,9 +34,15 @@ export function TagManagerSheet({
 
   const items = useSimpanInStore((state) => state.items);
 
-  // Two stages matching SimpanIn.pdf Page 35 ("list") and Page 37 ("create")
   const [stage, setStage] = useState<"list" | "create">("list");
   const [newTagInput, setNewTagInput] = useState("");
+
+  useEffect(() => {
+    if (visible) {
+      setStage("list");
+      setNewTagInput("");
+    }
+  }, [visible]);
 
   // Reusable tags across all items in the store
   const reusableTags = useMemo(() => {
@@ -55,8 +61,6 @@ export function TagManagerSheet({
     if (clean) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onAddTag(clean);
-      setNewTagInput("");
-      setStage("list");
       onClose();
     }
   };
@@ -74,8 +78,6 @@ export function TagManagerSheet({
   };
 
   const handleClose = () => {
-    setStage("list");
-    setNewTagInput("");
     onClose();
   };
 
@@ -135,8 +137,8 @@ export function TagManagerSheet({
                 contentContainerStyle={styles.reusableGrid}
                 showsVerticalScrollIndicator={false}
               >
-                {reusableTags.map((tag, idx) => {
-                  const tagColor = getTagColor(tag, idx);
+                {reusableTags.map((tag) => {
+                  const tagColor = getTagColor(tag);
                   const isAttached = tags.some(
                     (t) => t.toLowerCase().replace(/^#+/, "") === tag.toLowerCase()
                   );

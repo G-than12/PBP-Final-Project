@@ -267,7 +267,7 @@ export default function GuideScreen() {
         }}
         onRequestCreateCollection={() => {
           setShowSimulateSheet(false);
-          setShowCreateCollection(true);
+          setTimeout(() => setShowCreateCollection(true), 200);
         }}
       />
 
@@ -279,7 +279,7 @@ export default function GuideScreen() {
         onSave={(data) => {
           addCollection(data);
           setShowCreateCollection(false);
-          setShowSimulateSheet(true);
+          setTimeout(() => setShowSimulateSheet(true), 200);
         }}
       />
     </SafeAreaView>

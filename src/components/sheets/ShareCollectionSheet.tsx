@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { View, Text, StyleSheet, Alert } from "react-native";
 import * as Sharing from "expo-sharing";
 import * as Clipboard from "expo-clipboard";
@@ -13,7 +13,7 @@ import { NeoCard } from "../ui/NeoCard";
 
 interface ShareCollectionSheetProps {
   visible: boolean;
-  collection: Collection;
+  collection?: Collection | null;
   items: SavedItem[];
   subcollections: Collection[];
   onClose: () => void;
@@ -30,21 +30,30 @@ export function ShareCollectionSheet({
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
   const [shareScope, setShareScope] = useState<"top" | "all">("top");
+  const lastCollectionRef = useRef<Collection | null>(null);
+  if (visible && collection) {
+    lastCollectionRef.current = collection;
+  }
+  const activeCollection = collection || lastCollectionRef.current;
 
-  const topLevelCount = items.filter((i) => i.collectionId === collection.id).length;
+  if (!activeCollection) {
+    return null;
+  }
+
+  const topLevelCount = items.filter((i) => i.collectionId === activeCollection.id).length;
   const subIds = new Set(subcollections.map((s) => s.id));
-  const allCount = items.filter((i) => i.collectionId === collection.id || subIds.has(i.collectionId)).length;
+  const allCount = items.filter((i) => i.collectionId === activeCollection.id || subIds.has(i.collectionId)).length;
 
   const handleShare = async () => {
     Haptics.selectionAsync();
 
     const targetItems =
       shareScope === "top"
-        ? items.filter((i) => i.collectionId === collection.id)
-        : items.filter((i) => i.collectionId === collection.id || subIds.has(i.collectionId));
+        ? items.filter((i) => i.collectionId === activeCollection.id)
+        : items.filter((i) => i.collectionId === activeCollection.id || subIds.has(i.collectionId));
 
     const exportText = [
-      `📂 Koleksi SimpanIn: ${collection.name}`,
+      `📂 Koleksi SimpanIn: ${activeCollection.name}`,
       `Total: ${targetItems.length} simpanan`,
       "---",
       ...targetItems.map(
@@ -80,7 +89,7 @@ export function ShareCollectionSheet({
     <NeoBottomSheet visible={visible} title="Pilih yang Mau Dibagikan" onClose={onClose}>
       <View style={styles.container}>
         <Text style={[styles.desc, { color: theme.textMuted }]}>
-          Pilih cakupan simpanan yang ingin kamu bagikan dari koleksi "{collection.name}".
+          Pilih cakupan simpanan yang ingin kamu bagikan dari koleksi "{activeCollection.name}".
         </Text>
 
         {/* Option 1: Tingkat atas */}

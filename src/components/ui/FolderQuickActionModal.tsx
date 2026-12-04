@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef } from "react";
 import {
   View,
   Text,
@@ -7,11 +7,13 @@ import {
   StyleSheet,
   Dimensions,
   Platform,
+  Animated,
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Edit3, Share2, Trash2 } from "lucide-react-native";
 import { Collection } from "../../types/models";
 import { ManilaFolderCard, FolderLayoutRect } from "./ManilaFolderCard";
+import { useModalTransition } from "./useModalTransition";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -43,9 +45,22 @@ export function FolderQuickActionModal({
   onDelete,
   onOpen,
 }: FolderQuickActionModalProps) {
-  if (!visible || !target) return null;
+  const { isRendered, progress } = useModalTransition(visible && !!target, {
+    enterType: "spring",
+    tension: 95,
+    friction: 9,
+    exitDurationMs: 170,
+  });
 
-  const rect = target.rect;
+  const cachedTargetRef = useRef<FolderActionTarget | null>(null);
+  if (visible && target) {
+    cachedTargetRef.current = target;
+  }
+  const activeTarget = cachedTargetRef.current;
+
+  if (!isRendered || !activeTarget) return null;
+
+  const rect = activeTarget.rect;
   const isFallback = !rect.width || !rect.height || rect.width <= 0;
 
   const cardWidth = isFallback ? 166 : rect.width;
@@ -71,17 +86,32 @@ export function FolderQuickActionModal({
   const trashLeft = isLeftColumn ? cardLeft + 70 : cardLeft + 54;
   const trashTop = cardTop - 24;
 
-  const isSystem = target.collection.isSystem || target.collection.id === "inbox";
+  const isSystem = activeTarget.collection.isSystem || activeTarget.collection.id === "inbox";
+
+  const bubbleAnimStyle = {
+    opacity: progress,
+    transform: [
+      {
+        scale: progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.65, 1],
+        }),
+      },
+    ],
+  };
 
   return (
     <Modal
       transparent
-      visible={visible}
-      animationType="fade"
+      visible={isRendered}
+      animationType="none"
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.modalRoot}>
+      <Animated.View
+        pointerEvents={visible ? "auto" : "none"}
+        style={[styles.modalRoot, { opacity: progress }]}
+      >
         {/* Dark Dimmed Backdrop */}
         <Pressable
           style={StyleSheet.absoluteFill}
@@ -92,104 +122,123 @@ export function FolderQuickActionModal({
         </Pressable>
 
         {/* Elevated Target Card in its exact position */}
-        <View
+        <Animated.View
           style={[
             styles.elevatedCardWrap,
             {
               top: cardTop,
               left: cardLeft,
               width: cardWidth,
+              transform: [
+                {
+                  scale: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.97, 1],
+                  }),
+                },
+              ],
             },
           ]}
         >
           <ManilaFolderCard
-            collection={target.collection}
-            itemCount={target.itemCount}
-            subcollectionCount={target.subcollectionCount}
-            freshCount={target.freshCount}
-            isMain={target.isMain}
+            collection={activeTarget.collection}
+            itemCount={activeTarget.itemCount}
+            subcollectionCount={activeTarget.subcollectionCount}
+            freshCount={activeTarget.freshCount}
+            isMain={activeTarget.isMain}
             onPress={() => {
               onClose();
-              onOpen(target.collection);
+              onOpen(activeTarget.collection);
             }}
           />
-        </View>
+        </Animated.View>
 
         {/* Action Button 1: Edit (Pencil) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.actionCircle,
+        <Animated.View
+          style={[
+            styles.actionAnchor,
             styles.editCircle,
-            {
-              top: editTop,
-              left: editLeft,
-              backgroundColor: pressed ? "#F7CB54" : "#FFFFFF",
-            },
+            { top: editTop, left: editLeft },
+            bubbleAnimStyle,
           ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            onClose();
-            onEdit(target.collection);
-          }}
-          accessibilityLabel={`Edit ${target.collection.name}`}
         >
-          {({ pressed }) => (
-            <Edit3 size={20} color="#000000" strokeWidth={2.4} />
-          )}
-        </Pressable>
-
-        {/* Action Button 2: Share (Share2) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.actionCircle,
-            styles.shareCircle,
-            {
-              top: shareTop,
-              left: shareLeft,
-              backgroundColor: pressed ? "#F7CB54" : "#FFFFFF",
-            },
-          ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            onClose();
-            onShare(target.collection);
-          }}
-          accessibilityLabel={`Bagikan ${target.collection.name}`}
-        >
-          {({ pressed }) => (
-            <Share2 size={20} color="#000000" strokeWidth={2.4} />
-          )}
-        </Pressable>
-
-        {/* Action Button 3: Delete (Trash2) */}
-        {!isSystem && (
           <Pressable
             style={({ pressed }) => [
               styles.actionCircle,
-              styles.trashCircle,
-              {
-                top: trashTop,
-                left: trashLeft,
-                backgroundColor: pressed ? "#FF4D6D" : "#FFFFFF",
-              },
+              { backgroundColor: pressed ? "#F7CB54" : "#FFFFFF" },
             ]}
             onPress={() => {
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+              Haptics.selectionAsync();
+              const targetCol = activeTarget.collection;
               onClose();
-              onDelete(target.collection);
+              setTimeout(() => onEdit(targetCol), 175);
             }}
-            accessibilityLabel={`Hapus ${target.collection.name}`}
+            accessibilityLabel={`Edit ${activeTarget.collection.name}`}
           >
-            {({ pressed }) => (
-              <Trash2
-                size={20}
-                color={pressed ? "#FFFFFF" : "#000000"}
-                strokeWidth={2.4}
-              />
-            )}
+            <Edit3 size={20} color="#000000" strokeWidth={2.4} />
           </Pressable>
+        </Animated.View>
+
+        {/* Action Button 2: Share (Share2) */}
+        <Animated.View
+          style={[
+            styles.actionAnchor,
+            styles.shareCircle,
+            { top: shareTop, left: shareLeft },
+            bubbleAnimStyle,
+          ]}
+        >
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionCircle,
+              { backgroundColor: pressed ? "#F7CB54" : "#FFFFFF" },
+            ]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              const targetCol = activeTarget.collection;
+              onClose();
+              setTimeout(() => onShare(targetCol), 175);
+            }}
+            accessibilityLabel={`Bagikan ${activeTarget.collection.name}`}
+          >
+            <Share2 size={20} color="#000000" strokeWidth={2.4} />
+          </Pressable>
+        </Animated.View>
+
+        {/* Action Button 3: Delete (Trash2) */}
+        {!isSystem && (
+          <Animated.View
+            style={[
+              styles.actionAnchor,
+              styles.trashCircle,
+              { top: trashTop, left: trashLeft },
+              bubbleAnimStyle,
+            ]}
+          >
+            <Pressable
+              style={({ pressed }) => [
+                styles.actionCircle,
+                { backgroundColor: pressed ? "#FF4D6D" : "#FFFFFF" },
+              ]}
+              onPress={() => {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                const targetCol = activeTarget.collection;
+                onClose();
+                setTimeout(() => onDelete(targetCol), 175);
+              }}
+              accessibilityLabel={`Hapus ${activeTarget.collection.name}`}
+            >
+              {({ pressed }) => (
+                <Trash2
+                  size={20}
+                  color={pressed ? "#FFFFFF" : "#000000"}
+                  strokeWidth={2.4}
+                />
+              )}
+            </Pressable>
+          </Animated.View>
         )}
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -206,8 +255,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     zIndex: 10,
   },
-  actionCircle: {
+  actionAnchor: {
     position: "absolute",
+  },
+  actionCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,

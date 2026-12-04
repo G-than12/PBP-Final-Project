@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
-  ActivityIndicator,
   Dimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -16,20 +15,7 @@ import * as Linking from "expo-linking";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import * as Haptics from "expo-haptics";
-import {
-  ChevronLeft,
-  Pin,
-  Edit3,
-  Share2,
-  Folder,
-  RotateCcw,
-  Trash2,
-  ExternalLink,
-  Plus,
-  Calendar,
-  Clock,
-  Bell,
-} from "lucide-react-native";
+import { ChevronLeft, Pin, Edit3, Plus } from "lucide-react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { SavedItem } from "../../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
@@ -42,6 +28,8 @@ import { TagBadge } from "../../src/components/ui/TagBadge";
 import { MoveCollectionSheet } from "../../src/components/sheets/MoveCollectionSheet";
 import { TagManagerSheet } from "../../src/components/sheets/TagManagerSheet";
 import { DeadlinePickerSheet } from "../../src/components/sheets/DeadlinePickerSheet";
+import { LinkActionsGrid } from "../../src/components/link/LinkActionsGrid";
+import { LinkDeadlineSection } from "../../src/components/link/LinkDeadlineSection";
 import {
   fetchUrlMetadata,
   resolveItemPlatform,
@@ -53,9 +41,7 @@ import {
 } from "../../src/utils/metadataParser";
 import {
   detectDeadlineFromText,
-  formatDeadlineFullDate,
   getDeadlineStatus,
-  getReminderTimingLabel,
   calculateReminderTimestamp,
 } from "../../src/utils/deadlineNumberDetector";
 import {
@@ -484,268 +470,28 @@ export default function LinkDetailScreen() {
             <Text style={[styles.metaDateText, { color: theme.textMuted }]}>{formattedDateTime}</Text>
           </View>
 
-          {/* Big Yellow Button ("Buka link" + URL + Circle Arrow) */}
-          <TouchableOpacity
-            style={[
-              styles.yellowLinkCard,
-              { borderColor: isDark ? "#4A4640" : "#000000" },
-            ]}
-            onPress={handleOpenLink}
-            activeOpacity={0.85}
-          >
-            <View style={styles.yellowLinkTextCol}>
-              <Text style={styles.yellowLinkTitle}>Buka link</Text>
-              <Text style={styles.yellowLinkSub} numberOfLines={1}>
-                {displayUrl}
-              </Text>
-            </View>
+          <LinkActionsGrid
+            displayUrl={displayUrl}
+            isDark={isDark}
+            isReloading={isReloading}
+            reloadStatus={reloadStatus}
+            onOpenLink={handleOpenLink}
+            onShare={handleShare}
+            onMove={() => setShowMoveSheet(true)}
+            onReload={() => setShowReloadConfirm(true)}
+            onDelete={() => setShowDeleteConfirm(true)}
+          />
 
-            <View
-              style={[
-                styles.yellowLinkCircle,
-                { backgroundColor: isDark ? "#1C1A17" : "#000000" },
-              ]}
-            >
-              <ExternalLink size={20} color="#FFFFFF" strokeWidth={2.8} />
-            </View>
-          </TouchableOpacity>
-
-          {/* 4 Action Buttons Row */}
-          <View style={styles.actionsGrid}>
-            <TouchableOpacity
-              style={[
-                styles.actionBtn,
-                {
-                  backgroundColor: isDark ? theme.cardSecondary : "#FFFFFF",
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-              onPress={handleShare}
-              accessibilityLabel="Bagikan"
-            >
-              <Share2 size={18} color={theme.text} strokeWidth={2} />
-              <Text style={[styles.actionBtnText, { color: theme.text }]}>Bagikan</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.actionBtn,
-                {
-                  backgroundColor: isDark ? theme.cardSecondary : "#FFFFFF",
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-              onPress={() => setShowMoveSheet(true)}
-              accessibilityLabel="Pindahkan"
-            >
-              <Folder size={18} color={theme.text} strokeWidth={2} />
-              <Text style={[styles.actionBtnText, { color: theme.text }]}>Pindahkan</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.actionBtn,
-                {
-                  backgroundColor: isDark ? theme.cardSecondary : "#FFFFFF",
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-              onPress={() => setShowReloadConfirm(true)}
-              disabled={isReloading}
-              accessibilityLabel="Muat Ulang"
-            >
-              {isReloading ? (
-                <ActivityIndicator size="small" color={theme.text} />
-              ) : (
-                <RotateCcw size={18} color={theme.text} strokeWidth={2} />
-              )}
-              <Text style={[styles.actionBtnText, { color: theme.text }]}>
-                {isReloading ? "Memuat..." : "Muat Ulang"}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.actionBtn,
-                styles.actionBtnDanger,
-                isDark && { backgroundColor: "#331618", borderColor: "#EF4444" },
-              ]}
-              onPress={() => setShowDeleteConfirm(true)}
-              accessibilityLabel="Hapus"
-            >
-              <Trash2 size={18} color="#EF4444" strokeWidth={2} />
-              <Text style={[styles.actionBtnText, { color: "#EF4444" }]}>
-                Hapus
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {reloadStatus && (
-            <View
-              style={[
-                styles.statusBanner,
-                {
-                  backgroundColor: isDark ? "#2E2818" : "#FFF8DF",
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusBannerText,
-                  { color: isDark ? "#F7CB54" : "#000000" },
-                ]}
-              >
-                {reloadStatus}
-              </Text>
-            </View>
-          )}
-
-          {/* Section: PENGINGAT TENGGAT */}
-          <View style={styles.detailSection}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
-                PENGINGAT TENGGAT
-              </Text>
-            </View>
-
-            {currentItem.deadline && deadlineStatus ? (
-              <View
-                style={[
-                  styles.deadlineContainer,
-                  {
-                    backgroundColor: theme.cardSecondary,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-              >
-                <View style={styles.deadlineContainerTop}>
-                  <View style={styles.deadlineInfoLeft}>
-                    <View
-                      style={[
-                        styles.deadlineStatusBadge,
-                        deadlineStatus.urgency === "urgent" && styles.badgeUrgent,
-                        deadlineStatus.urgency === "warning" && styles.badgeWarning,
-                      ]}
-                    >
-                      <Clock size={11} color="#000000" strokeWidth={2.6} />
-                      <Text style={styles.deadlineStatusBadgeText}>
-                        {deadlineStatus.label}
-                      </Text>
-                    </View>
-                    <Text style={[styles.deadlineDateMain, { color: theme.text }]}>
-                      {formatDeadlineFullDate(currentItem.deadline)}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.deadlineTimingRow}>
-                  <Bell size={13} color={theme.textSecondary} strokeWidth={2.2} />
-                  <Text style={[styles.deadlineTimingText, { color: theme.textSecondary }]}>
-                    Notifikasi: {getReminderTimingLabel(currentItem.reminderTiming)}
-                  </Text>
-                </View>
-
-                <View style={styles.deadlineActionRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.deadlineEditBtn,
-                      {
-                        backgroundColor: "#F7CB54",
-                        borderColor: isDark ? "#4A4640" : "#000000",
-                      },
-                    ]}
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      setShowDeadlineModal(true);
-                    }}
-                  >
-                    <Text style={styles.deadlineEditBtnText}>Ubah Pengingat</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.deadlineRemoveBtn,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: isDark ? "#4A4640" : "#000000",
-                      },
-                    ]}
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      handleRemoveDeadline();
-                    }}
-                  >
-                    <Text style={styles.deadlineRemoveBtnText}>Hapus</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : detectedFromContent ? (
-              <TouchableOpacity
-                style={[
-                  styles.detectedDeadlineCard,
-                  {
-                    backgroundColor: isDark ? "#2E2818" : "#FFF8DF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  handleApplyDeadline(detectedFromContent.dateTimestamp, "h1");
-                }}
-                activeOpacity={0.85}
-              >
-                <View style={styles.detectedCardLeft}>
-                  <Clock size={16} color={isDark ? "#F7CB54" : "#B45309"} strokeWidth={2.4} />
-                  <View style={styles.detectedCardTextCol}>
-                    <Text style={[styles.detectedCardTitle, { color: theme.text }]}>
-                      Tenggat Terdeteksi: {detectedFromContent.formattedDate}
-                    </Text>
-                    <Text style={[styles.detectedCardSub, { color: theme.textSecondary }]}>
-                      Ditemukan pada teks simpanan. Ketuk untuk pasang pengingat.
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={[
-                    styles.detectedCardBtn,
-                    {
-                      backgroundColor: "#F7CB54",
-                      borderColor: isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                >
-                  <Text style={styles.detectedCardBtnText}>Pasang</Text>
-                </View>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[
-                  styles.addDeadlineCardEmpty,
-                  {
-                    backgroundColor: theme.cardSecondary,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setShowDeadlineModal(true);
-                }}
-                activeOpacity={0.8}
-              >
-                <Calendar size={18} color={theme.text} strokeWidth={2.2} />
-                <View style={styles.addDeadlineEmptyTextCol}>
-                  <Text style={[styles.addDeadlineEmptyTitle, { color: theme.text }]}>
-                    Pasang Pengingat Tenggat
-                  </Text>
-                  <Text style={[styles.addDeadlineEmptySub, { color: theme.textSecondary }]}>
-                    Cocok untuk lomba, beasiswa, tugas, atau promo.
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            )}
-          </View>
+          <LinkDeadlineSection
+            deadline={currentItem.deadline}
+            reminderTiming={currentItem.reminderTiming}
+            deadlineStatus={deadlineStatus}
+            detectedFromContent={detectedFromContent}
+            isDark={isDark}
+            onOpenPicker={() => setShowDeadlineModal(true)}
+            onRemoveDeadline={handleRemoveDeadline}
+            onApplyDetected={(ts) => handleApplyDeadline(ts, "h1")}
+          />
 
           {/* Section: DESKRIPSI (Formatted with line breaks & paragraphs) */}
           <View style={styles.detailSection}>
@@ -825,11 +571,10 @@ export default function LinkDetailScreen() {
           <View style={styles.detailSection}>
             <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>TAG</Text>
             <View style={styles.tagsContainer}>
-              {currentItem.tags.map((tag, idx) => (
+              {currentItem.tags.map((tag) => (
                 <TagBadge
                   key={tag}
                   name={tag}
-                  index={idx}
                   onRemove={() => {
                     Haptics.selectionAsync();
                     removeTag(currentItem.id, tag);
@@ -1114,90 +859,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#666158",
   },
-  yellowLinkCard: {
-    backgroundColor: "#F7CB54",
-    borderWidth: 2,
-    borderColor: "#000000",
-    borderRadius: 16,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 18,
-    shadowColor: "#000000",
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 3,
-  },
-  yellowLinkTextCol: {
-    flex: 1,
-    marginRight: 12,
-  },
-  yellowLinkTitle: {
-    fontSize: 16,
-    fontWeight: "900",
-    color: "#000000",
-    marginBottom: 2,
-  },
-  yellowLinkSub: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#2C2A24",
-  },
-  yellowLinkCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  actionsGrid: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 24,
-  },
-  actionBtn: {
-    flex: 1,
-    borderWidth: 2,
-    borderColor: "#000000",
-    borderRadius: 8,
-    paddingVertical: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    gap: 4,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  actionBtnDanger: {
-    backgroundColor: "#FFF5F5",
-    borderColor: "#EF4444",
-  },
-  actionBtnText: {
-    fontSize: 10,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  statusBanner: {
-    borderWidth: 2,
-    borderColor: "#000000",
-    backgroundColor: "#FFF8DF",
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 16,
-  },
-  statusBannerText: {
-    fontSize: 12,
-    fontWeight: "700",
-    lineHeight: 17,
-    color: "#000000",
-  },
   detailSection: {
     marginBottom: 22,
   },
@@ -1333,170 +994,5 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 2,
     marginTop: 4,
-  },
-  deadlineContainer: {
-    borderWidth: 2,
-    borderRadius: 8,
-    padding: 14,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2.5, height: 2.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  deadlineContainerTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 8,
-  },
-  deadlineInfoLeft: {
-    flex: 1,
-  },
-  deadlineStatusBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 4,
-    backgroundColor: "#E2E8F0",
-    borderWidth: 1.5,
-    borderColor: "#000000",
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    marginBottom: 6,
-  },
-  badgeUrgent: {
-    backgroundColor: "#FF6B6B",
-  },
-  badgeWarning: {
-    backgroundColor: "#F7CB54",
-  },
-  deadlineStatusBadgeText: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#000000",
-  },
-  deadlineDateMain: {
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  deadlineTimingRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 12,
-  },
-  deadlineTimingText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  deadlineActionRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  deadlineEditBtn: {
-    flex: 1,
-    borderWidth: 2,
-    borderRadius: 6,
-    paddingVertical: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  deadlineEditBtnText: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#000000",
-  },
-  deadlineRemoveBtn: {
-    borderWidth: 1.5,
-    borderRadius: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  deadlineRemoveBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#FF6B6B",
-  },
-  detectedDeadlineCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 2,
-    borderRadius: 8,
-    padding: 12,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  detectedCardLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    flex: 1,
-    marginRight: 8,
-  },
-  detectedCardTextCol: {
-    flex: 1,
-  },
-  detectedCardTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  detectedCardSub: {
-    fontSize: 11,
-    fontWeight: "500",
-    marginTop: 2,
-  },
-  detectedCardBtn: {
-    borderWidth: 1.5,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  detectedCardBtnText: {
-    fontSize: 11,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  addDeadlineCardEmpty: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderWidth: 2,
-    borderRadius: 8,
-    padding: 14,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  addDeadlineEmptyTextCol: {
-    flex: 1,
-  },
-  addDeadlineEmptyTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  addDeadlineEmptySub: {
-    fontSize: 11,
-    fontWeight: "500",
-    marginTop: 2,
   },
 });

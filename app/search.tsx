@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Platform,
-  Animated,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -53,17 +52,7 @@ export default function SearchScreen() {
   const [query, setQuery] = useState("");
   const [activeTab, setActiveTab] = useState<TabType>("Ringkasan");
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
-  const tabContentAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    tabContentAnim.setValue(0);
-    Animated.spring(tabContentAnim, {
-      toValue: 1,
-      tension: 80,
-      friction: 7,
-      useNativeDriver: true,
-    }).start();
-  }, [activeTab, selectedTagFilter]);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   // Folder Quick Action Modal states on folder long-press
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
@@ -145,6 +134,7 @@ export default function SearchScreen() {
   const handleTabPress = (tab: CategoryTab) => {
     Haptics.selectionAsync();
     setSelectedTagFilter(null);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     // If the user clicks the currently active tab again, return to Ringkasan
     if (activeTab === tab) {
       setActiveTab("Ringkasan");
@@ -157,6 +147,7 @@ export default function SearchScreen() {
     Haptics.selectionAsync();
     setSelectedTagFilter(null);
     setActiveTab("Ringkasan");
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   const statTabs: {
@@ -218,13 +209,8 @@ export default function SearchScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        style={styles.scrollView}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Figma Pustakamu Signature Yellow Hero Card (SimpanIn.pdf Page 54, 58, 59) */}
+      {/* Fixed PUSTAKAMU Card so switching tabs never shifts or jitters the bar */}
+      <View style={styles.libraryHeaderWrap}>
         <View style={styles.libraryCard}>
           <View style={styles.libraryCardTop}>
             <Text style={styles.libraryLabel}>
@@ -232,7 +218,7 @@ export default function SearchScreen() {
             </Text>
           </View>
 
-          {/* 4 Stat Columns (Zero-Layout-Shift Grid) */}
+          {/* 4 Stat Columns (Zero-Layout-Shift Quarter Grid) */}
           <View style={styles.statsGridRow}>
             {statTabs.map((tab, index) => {
               const TabIcon = tab.icon;
@@ -255,15 +241,10 @@ export default function SearchScreen() {
                       size={20}
                       color="#000000"
                       fill={isActive ? tab.activeFill : "none"}
-                      strokeWidth={isActive ? 2.4 : 2.1}
+                      strokeWidth={2.2}
                     />
                     <Text style={styles.statNumber}>{tab.count}</Text>
-                    <Text
-                      style={styles.statLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
-                    >
+                    <Text style={styles.statLabel} numberOfLines={1}>
                       {tab.label}
                     </Text>
                   </TouchableOpacity>
@@ -283,27 +264,17 @@ export default function SearchScreen() {
             })}
           </View>
         </View>
+      </View>
 
-        {/* Tab Content: Ringkasan (Default View) */}
-        <Animated.View
-          style={{
-            opacity: tabContentAnim,
-            transform: [
-              {
-                translateY: tabContentAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [16, 0],
-                }),
-              },
-              {
-                scale: tabContentAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.96, 1],
-                }),
-              },
-            ],
-          }}
-        >
+      <ScrollView
+        ref={scrollViewRef}
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Tab Content */}
+        <View>
         {activeTab === "Ringkasan" && (
           <View>
             {/* Baru Disimpan section */}
@@ -627,12 +598,11 @@ export default function SearchScreen() {
               </View>
             ) : (
               <View style={styles.tagGrid}>
-                {allTags.map(([tag, count], idx) => (
+                {allTags.map(([tag, count]) => (
                   <TagBadge
                     key={tag}
                     name={tag}
                     count={count}
-                    index={idx}
                     onPress={() => {
                       Haptics.selectionAsync();
                       setSelectedTagFilter(tag);
@@ -711,7 +681,7 @@ export default function SearchScreen() {
             )}
           </View>
         )}
-        </Animated.View>
+        </View>
       </ScrollView>
 
       {/* Folder Quick Action Modal on Long Press */}
@@ -726,51 +696,51 @@ export default function SearchScreen() {
       />
 
       {/* Share Collection Sheet */}
-      {targetSharingCol && (
-        <ShareCollectionSheet
-          visible={!!targetSharingCol}
-          collection={targetSharingCol}
-          items={items}
-          subcollections={collections.filter((c) => c.parentId === targetSharingCol.id)}
-          onClose={() => setTargetSharingCol(null)}
-        />
-      )}
+      <ShareCollectionSheet
+        visible={!!targetSharingCol}
+        collection={targetSharingCol}
+        items={items}
+        subcollections={
+          targetSharingCol
+            ? collections.filter((c) => c.parentId === targetSharingCol.id)
+            : []
+        }
+        onClose={() => setTargetSharingCol(null)}
+      />
 
       {/* Edit Collection Sheet */}
-      {targetEditingCol && (
-        <CollectionFormSheet
-          visible={!!targetEditingCol}
-          editingCollection={targetEditingCol}
-          existingCollections={collections}
-          onClose={() => setTargetEditingCol(null)}
-          onSave={(data) => {
+      <CollectionFormSheet
+        visible={!!targetEditingCol}
+        editingCollection={targetEditingCol}
+        existingCollections={collections}
+        onClose={() => setTargetEditingCol(null)}
+        onSave={(data) => {
+          if (targetEditingCol) {
             updateCollection(targetEditingCol.id, data);
-            setTargetEditingCol(null);
-            if (!data.parentId) {
-              router.push("/home");
-            }
-          }}
-        />
-      )}
+          }
+          setTargetEditingCol(null);
+          if (!data.parentId) {
+            router.push("/home");
+          }
+        }}
+      />
 
       {/* Delete Confirmation Modal */}
-      {targetDeletingCol && (
-        <NeoConfirmModal
-          visible={!!targetDeletingCol}
-          title={`Hapus "${targetDeletingCol.name}"?`}
-          message="Koleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
-          confirmText="Ya, Hapus"
-          cancelText="Batal"
-          isDestructive
-          onConfirm={() => {
-            if (targetDeletingCol) {
-              deleteCollection(targetDeletingCol.id);
-              setTargetDeletingCol(null);
-            }
-          }}
-          onCancel={() => setTargetDeletingCol(null)}
-        />
-      )}
+      <NeoConfirmModal
+        visible={!!targetDeletingCol}
+        title={targetDeletingCol ? `Hapus "${targetDeletingCol.name}"?` : "Hapus Koleksi?"}
+        message="Koleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
+        confirmText="Ya, Hapus"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={() => {
+          if (targetDeletingCol) {
+            deleteCollection(targetDeletingCol.id);
+            setTargetDeletingCol(null);
+          }
+        }}
+        onCancel={() => setTargetDeletingCol(null)}
+      />
 
       {/* Item Quick Action Modal on Long Press */}
       <ItemQuickActionModal
@@ -785,23 +755,25 @@ export default function SearchScreen() {
       />
 
       {/* Delete Item Confirmation Modal */}
-      {deletingItem && (
-        <NeoConfirmModal
-          visible={!!deletingItem}
-          title={`Hapus Simpanan?`}
-          message={`Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`}
-          confirmText="Ya, Hapus"
-          cancelText="Batal"
-          isDestructive
-          onConfirm={() => {
-            if (deletingItem) {
-              deleteLink(deletingItem.id);
-              setDeletingItem(null);
-            }
-          }}
-          onCancel={() => setDeletingItem(null)}
-        />
-      )}
+      <NeoConfirmModal
+        visible={!!deletingItem}
+        title={`Hapus Simpanan?`}
+        message={
+          deletingItem
+            ? `Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`
+            : ""
+        }
+        confirmText="Ya, Hapus"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={() => {
+          if (deletingItem) {
+            deleteLink(deletingItem.id);
+            setDeletingItem(null);
+          }
+        }}
+        onCancel={() => setDeletingItem(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -866,8 +838,12 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingTop: 4,
     paddingBottom: 130,
+  },
+  libraryHeaderWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
   },
   libraryCard: {
     backgroundColor: "#F7CB54",
@@ -880,7 +856,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 1,
     shadowRadius: 0,
     elevation: 4,
-    marginBottom: 22,
+    marginBottom: 14,
   },
   libraryCardTop: {
     flexDirection: "row",
@@ -919,24 +895,25 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   statColWrapper: {
-    flex: 1,
-    flexBasis: 0,
-    minWidth: 0,
+    width: "25%",
+    flexGrow: 0,
+    flexShrink: 0,
     position: "relative",
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
     alignItems: "center",
     justifyContent: "center",
   },
   statCol: {
     width: "100%",
+    height: 84,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 8,
+    paddingHorizontal: 2,
     borderRadius: 8,
     borderWidth: 2,
     borderColor: "transparent",
     backgroundColor: "transparent",
-    minHeight: 82,
   },
   statColActive: {
     backgroundColor: "#FFFFFF",
@@ -945,13 +922,12 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 1.5, height: 1.5 },
     shadowOpacity: 1,
     shadowRadius: 0,
-    elevation: 2,
     zIndex: 2,
   },
   statDivider: {
     position: "absolute",
-    right: -1,
-    top: 20,
+    right: 0,
+    top: 21,
     height: 42,
     width: 1,
     backgroundColor: "rgba(0, 0, 0, 0.18)",
@@ -967,9 +943,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 2,
     textAlign: "center",
+    fontVariant: ["tabular-nums"],
   },
   statLabel: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: "800",
     color: "#000000",
     textAlign: "center",

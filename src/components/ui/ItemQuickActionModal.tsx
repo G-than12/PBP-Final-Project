@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import {
   View,
   Text,
@@ -7,11 +7,13 @@ import {
   StyleSheet,
   Dimensions,
   Platform,
+  Animated,
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { ExternalLink, Pin, Share2, Trash2 } from "lucide-react-native";
 import { SavedItem } from "../../types/models";
 import { FigmaItemCard, ItemLayoutRect } from "./FigmaItemCard";
+import { useModalTransition } from "./useModalTransition";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -42,9 +44,22 @@ export function ItemQuickActionModal({
   onDelete,
   onOpenDetail,
 }: ItemQuickActionModalProps) {
-  if (!visible || !target) return null;
+  const { isRendered, progress } = useModalTransition(visible && !!target, {
+    enterType: "spring",
+    tension: 95,
+    friction: 9,
+    exitDurationMs: 170,
+  });
 
-  const rect = target.rect;
+  const cachedTargetRef = useRef<ItemActionTarget | null>(null);
+  if (visible && target) {
+    cachedTargetRef.current = target;
+  }
+  const activeTarget = cachedTargetRef.current;
+
+  if (!isRendered || !activeTarget) return null;
+
+  const rect = activeTarget.rect;
   const isFallback = !rect.width || !rect.height || rect.width <= 0;
 
   const cardWidth = isFallback ? 166 : rect.width;
@@ -81,15 +96,30 @@ export function ItemQuickActionModal({
     : cardLeft - 24;
   const trashTop = cardTop + 72;
 
+  const bubbleAnimStyle = {
+    opacity: progress,
+    transform: [
+      {
+        scale: progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.65, 1],
+        }),
+      },
+    ],
+  };
+
   return (
     <Modal
       transparent
-      visible={visible}
-      animationType="fade"
+      visible={isRendered}
+      animationType="none"
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.modalRoot}>
+      <Animated.View
+        pointerEvents={visible ? "auto" : "none"}
+        style={[styles.modalRoot, { opacity: progress }]}
+      >
         {/* Dark Dimmed Backdrop */}
         <Pressable
           style={StyleSheet.absoluteFill}
@@ -100,125 +130,152 @@ export function ItemQuickActionModal({
         </Pressable>
 
         {/* Elevated Target Card in its exact position */}
-        <View
+        <Animated.View
           style={[
             styles.elevatedCardWrap,
             {
               top: cardTop,
               left: cardLeft,
               width: cardWidth,
+              transform: [
+                {
+                  scale: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.97, 1],
+                  }),
+                },
+              ],
             },
           ]}
         >
           <FigmaItemCard
-            item={target.item}
-            layout={target.layout}
+            item={activeTarget.item}
+            layout={activeTarget.layout}
             onPress={() => {
               onClose();
-              onOpenDetail(target.item);
+              onOpenDetail(activeTarget.item);
             }}
           />
-        </View>
+        </Animated.View>
 
         {/* Action Button 1: Open Link (ExternalLink) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.actionCircle,
+        <Animated.View
+          style={[
+            styles.actionAnchor,
             styles.circleB1,
-            {
-              top: openLinkTop,
-              left: openLinkLeft,
-              backgroundColor: pressed ? "#F7CB54" : "#FFFFFF",
-            },
+            { top: openLinkTop, left: openLinkLeft },
+            bubbleAnimStyle,
           ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            onClose();
-            onOpenLink(target.item);
-          }}
-          accessibilityLabel="Buka tautan asli"
         >
-          <ExternalLink size={20} color="#000000" strokeWidth={2.4} />
-        </Pressable>
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionCircle,
+              { backgroundColor: pressed ? "#F7CB54" : "#FFFFFF" },
+            ]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onClose();
+              onOpenLink(activeTarget.item);
+            }}
+            accessibilityLabel="Buka tautan asli"
+          >
+            <ExternalLink size={20} color="#000000" strokeWidth={2.4} />
+          </Pressable>
+        </Animated.View>
 
         {/* Action Button 2: Pin / Unpin (Pin) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.actionCircle,
+        <Animated.View
+          style={[
+            styles.actionAnchor,
             styles.circleB2,
-            {
-              top: pinTop,
-              left: pinLeft,
-              backgroundColor: pressed
-                ? "#F7CB54"
-                : target.item.isPinned
-                ? "#F7CB54"
-                : "#FFFFFF",
-            },
+            { top: pinTop, left: pinLeft },
+            bubbleAnimStyle,
           ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            onTogglePin(target.item);
-            onClose();
-          }}
-          accessibilityLabel={target.item.isPinned ? "Lepas sematan" : "Sematkan simpanan"}
         >
-          <Pin
-            size={20}
-            color="#000000"
-            strokeWidth={2.4}
-            fill={target.item.isPinned ? "#000000" : "none"}
-          />
-        </Pressable>
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionCircle,
+              {
+                backgroundColor: pressed
+                  ? "#F7CB54"
+                  : activeTarget.item.isPinned
+                  ? "#F7CB54"
+                  : "#FFFFFF",
+              },
+            ]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onTogglePin(activeTarget.item);
+              onClose();
+            }}
+            accessibilityLabel={activeTarget.item.isPinned ? "Lepas sematan" : "Sematkan simpanan"}
+          >
+            <Pin
+              size={20}
+              color="#000000"
+              strokeWidth={2.4}
+              fill={activeTarget.item.isPinned ? "#000000" : "none"}
+            />
+          </Pressable>
+        </Animated.View>
 
         {/* Action Button 3: Share (Share2) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.actionCircle,
+        <Animated.View
+          style={[
+            styles.actionAnchor,
             styles.circleB3,
-            {
-              top: shareTop,
-              left: shareLeft,
-              backgroundColor: pressed ? "#F7CB54" : "#FFFFFF",
-            },
+            { top: shareTop, left: shareLeft },
+            bubbleAnimStyle,
           ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            onClose();
-            onShare(target.item);
-          }}
-          accessibilityLabel="Bagikan tautan"
         >
-          <Share2 size={20} color="#000000" strokeWidth={2.4} />
-        </Pressable>
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionCircle,
+              { backgroundColor: pressed ? "#F7CB54" : "#FFFFFF" },
+            ]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onClose();
+              onShare(activeTarget.item);
+            }}
+            accessibilityLabel="Bagikan tautan"
+          >
+            <Share2 size={20} color="#000000" strokeWidth={2.4} />
+          </Pressable>
+        </Animated.View>
 
         {/* Action Button 4: Delete (Trash2) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.actionCircle,
+        <Animated.View
+          style={[
+            styles.actionAnchor,
             styles.circleB4,
-            {
-              top: trashTop,
-              left: trashLeft,
-              backgroundColor: pressed ? "#FF4D6D" : "#FFFFFF",
-            },
+            { top: trashTop, left: trashLeft },
+            bubbleAnimStyle,
           ]}
-          onPress={() => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-            onClose();
-            onDelete(target.item);
-          }}
-          accessibilityLabel="Hapus simpanan"
         >
-          {({ pressed }) => (
-            <Trash2
-              size={20}
-              color={pressed ? "#FFFFFF" : "#000000"}
-              strokeWidth={2.4}
-            />
-          )}
-        </Pressable>
-      </View>
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionCircle,
+              { backgroundColor: pressed ? "#FF4D6D" : "#FFFFFF" },
+            ]}
+            onPress={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+              const targetItem = activeTarget.item;
+              onClose();
+              setTimeout(() => onDelete(targetItem), 175);
+            }}
+            accessibilityLabel="Hapus simpanan"
+          >
+            {({ pressed }) => (
+              <Trash2
+                size={20}
+                color={pressed ? "#FFFFFF" : "#000000"}
+                strokeWidth={2.4}
+              />
+            )}
+          </Pressable>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -235,8 +292,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     zIndex: 10,
   },
-  actionCircle: {
+  actionAnchor: {
     position: "absolute",
+  },
+  actionCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,

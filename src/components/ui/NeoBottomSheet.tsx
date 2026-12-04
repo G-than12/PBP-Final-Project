@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
+import { useModalTransition } from "./useModalTransition";
 
 interface NeoBottomSheetProps {
   visible: boolean;
@@ -31,37 +32,31 @@ export function NeoBottomSheet({
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
   const insets = useSafeAreaInsets();
-  const slideAnim = useRef(new Animated.Value(0)).current;
+  const { isRendered, progress } = useModalTransition(visible, {
+    enterType: "spring",
+    tension: 76,
+    friction: 9,
+    exitDurationMs: 220,
+  });
 
-  useEffect(() => {
-    if (visible) {
-      slideAnim.setValue(0);
-      Animated.spring(slideAnim, {
-        toValue: 1,
-        tension: 75,
-        friction: 8,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [visible]);
-
-  if (!visible) return null;
+  if (!isRendered) return null;
 
   const safeBottomPadding = Math.max(insets.bottom, 16) + 8;
 
   return (
     <Modal
       key={isDark ? "dark" : "light"}
-      visible={visible}
+      visible={isRendered}
       transparent
       animationType="none"
       onRequestClose={onClose}
     >
       <Animated.View
+        pointerEvents={visible ? "auto" : "none"}
         style={[
           styles.overlay,
           {
-            opacity: slideAnim.interpolate({
+            opacity: progress.interpolate({
               inputRange: [0, 1],
               outputRange: [0, 1],
             }),
@@ -84,17 +79,21 @@ export function NeoBottomSheet({
                 backgroundColor: theme.surface,
                 borderColor: isDark ? "#4A4640" : "#000000",
                 paddingBottom: safeBottomPadding,
+                opacity: progress.interpolate({
+                  inputRange: [0, 0.2, 1],
+                  outputRange: [0, 1, 1],
+                }),
                 transform: [
                   {
-                    translateY: slideAnim.interpolate({
+                    translateY: progress.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [120, 0],
+                      outputRange: [240, 0],
                     }),
                   },
                   {
-                    scale: slideAnim.interpolate({
+                    scale: progress.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [0.96, 1],
+                      outputRange: [0.97, 1],
                     }),
                   },
                 ],

@@ -29,10 +29,7 @@ export const TAG_PALETTE = [
   "#A0E7E5", // 14. Turquoise
 ];
 
-export function getTagColor(tag: string, index?: number): string {
-  if (typeof index === "number" && index >= 0) {
-    return TAG_PALETTE[index % TAG_PALETTE.length];
-  }
+export function getTagColor(tag: string, _index?: number): string {
   const clean = tag.toLowerCase().trim().replace(/^#+/, "");
   if (!clean) return TAG_PALETTE[0];
   let hash = 0;
@@ -62,17 +59,12 @@ export function TagBadge({
   onPress,
   onRemove,
   color,
-  index,
   style,
   prefix = "#",
   isActive = false,
 }: TagBadgeProps) {
   const cleanName = name.replace(/^#+/, "");
-  const badgeColor =
-    color ||
-    (typeof index === "number" && index >= 0
-      ? TAG_PALETTE[index % TAG_PALETTE.length]
-      : getTagColor(name));
+  const badgeColor = color || getTagColor(name);
 
   const handleRemovePress = (e: GestureResponderEvent) => {
     e.stopPropagation?.();

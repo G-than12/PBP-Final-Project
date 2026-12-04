@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -117,19 +117,21 @@ export function CollectionFormSheet({
     onClose();
   };
 
-  if (!visible) return null;
+  const sheetTitle = editingCollection
+    ? "Edit Koleksi"
+    : defaultParentId
+    ? "Tambah Subkoleksi"
+    : "Tambah Koleksi";
+  const lastTitleRef = useRef(sheetTitle);
+  if (visible) {
+    lastTitleRef.current = sheetTitle;
+  }
 
   return (
     <NeoBottomSheet
       key={isDark ? "dark" : "light"}
       visible={visible}
-      title={
-        editingCollection
-          ? "Edit Koleksi"
-          : defaultParentId
-          ? "Tambah Subkoleksi"
-          : "Tambah Koleksi"
-      }
+      title={lastTitleRef.current}
       onClose={onClose}
     >
       <ScrollView

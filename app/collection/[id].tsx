@@ -7,8 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
-  Modal,
-  Pressable,
   Dimensions,
   Animated,
 } from "react-native";
@@ -21,20 +19,13 @@ import {
   MoreHorizontal,
   Plus,
   X,
-  Share2,
-  Trash2,
-  Edit3,
   Layers,
-  FolderPlus,
-  BookmarkPlus,
-  BookOpen,
   CheckCircle2,
   Pin,
   ChevronDown,
   Clock,
   History,
   ArrowDownAZ,
-  Check,
   SlidersHorizontal,
 } from "lucide-react-native";
 import * as Linking from "expo-linking";
@@ -43,7 +34,7 @@ import * as Clipboard from "expo-clipboard";
 import { Platform } from "react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { Collection, SavedItem, SortOption } from "../../src/types/models";
-import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_SM } from "../../src/constants/theme";
+import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 import { AppIcon } from "../../src/components/ui/AppIcon";
@@ -51,8 +42,10 @@ import { FigmaItemCard } from "../../src/components/ui/FigmaItemCard";
 import { ManilaFolderCard } from "../../src/components/ui/ManilaFolderCard";
 import { FolderQuickActionModal, FolderActionTarget } from "../../src/components/ui/FolderQuickActionModal";
 import { ItemQuickActionModal, ItemActionTarget } from "../../src/components/ui/ItemQuickActionModal";
-import { NeoBottomSheet } from "../../src/components/ui/NeoBottomSheet";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
+import { NeoDropdownMenuModal } from "../../src/components/ui/NeoDropdownMenuModal";
+import { CollectionEmptyState } from "../../src/components/collection/CollectionEmptyState";
+import { CollectionMenuSheet } from "../../src/components/collection/CollectionMenuSheet";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ShareCollectionSheet } from "../../src/components/sheets/ShareCollectionSheet";
@@ -475,105 +468,14 @@ export default function CollectionScreen() {
 
         {/* Empty State vs 2-Column Grid */}
         {displayedItems.length === 0 ? (
-          <View
-            style={[
-              styles.emptyCard,
-              {
-                backgroundColor: theme.card,
-                borderColor: isDark ? "#4A4640" : "#000000",
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.emptyIconBox,
-                {
-                  backgroundColor: isDark ? "#2A2723" : "#F7CB54",
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-            >
-              {searchQuery.trim() ? (
-                <Search size={22} color={isDark ? theme.text : "#000000"} strokeWidth={2.4} />
-              ) : (
-                <BookmarkPlus size={22} color={isDark ? theme.text : "#000000"} strokeWidth={2.4} />
-              )}
-            </View>
-
-            <Text style={[styles.emptyTitle, { color: theme.text }]}>
-              {searchQuery.trim()
-                ? "Tidak ada hasil"
-                : filterType === "pinned"
-                ? "Belum ada sematan"
-                : filterType === "unreviewed"
-                ? "Semua sudah ditinjau"
-                : "Belum ada tautan"}
-            </Text>
-
-            <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
-              {searchQuery.trim()
-                ? `Tidak ada tautan yang cocok dengan "${searchQuery}".`
-                : filterType === "pinned"
-                ? "Tautan yang kamu sematkan akan tampil di sini."
-                : filterType === "unreviewed"
-                ? "Semua tautan di folder ini sudah selesai ditinjau."
-                : "Folder ini masih kosong. Simpan tautan baru atau bagikan langsung dari aplikasi lain."}
-            </Text>
-
-            {searchQuery.trim() ? (
-              <TouchableOpacity
-                style={[
-                  styles.emptyResetBtn,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                onPress={() => setSearchQuery("")}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.emptyResetBtnText, { color: theme.text }]}>
-                  Hapus pencarian
-                </Text>
-              </TouchableOpacity>
-            ) : filterType !== "all" ? (
-              <TouchableOpacity
-                style={[
-                  styles.emptyResetBtn,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                onPress={() => setFilterType("all")}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.emptyResetBtnText, { color: theme.text }]}>
-                  Lihat semua
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[
-                  styles.emptyGuideBtn,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setShowGuideModal(true);
-                }}
-                activeOpacity={0.85}
-              >
-                <BookOpen size={15} color={theme.text} strokeWidth={2.4} />
-                <Text style={[styles.emptyGuideBtnText, { color: theme.text }]}>
-                  Panduan Simpan
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          <CollectionEmptyState
+            searchQuery={searchQuery}
+            filterType={filterType}
+            isDark={isDark}
+            onClearSearch={() => setSearchQuery("")}
+            onResetFilter={() => setFilterType("all")}
+            onOpenGuide={() => setShowGuideModal(true)}
+          />
         ) : (
           <Animated.View
             style={[
@@ -631,107 +533,19 @@ export default function CollectionScreen() {
       </TouchableOpacity>
 
       {/* Collection Options Menu Bottom Sheet */}
-      <NeoBottomSheet
+      <CollectionMenuSheet
         visible={showMenuSheet}
-        title="Opsi Koleksi"
+        collectionName={currentCollection.name}
+        isSubcollection={isSubcollection}
+        isSystem={currentCollection.isSystem}
+        isDark={isDark}
         onClose={() => setShowMenuSheet(false)}
-      >
-        <View style={styles.menuList}>
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => {
-              setShowMenuSheet(false);
-              setShowSaveSheet(true);
-            }}
-          >
-            <View style={[styles.menuIconSquare, { backgroundColor: "#F7CB54" }]}>
-              <Plus size={18} color="#000000" />
-            </View>
-            <View style={styles.menuItemTextCol}>
-              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Tambah Link</Text>
-              <Text style={[styles.menuItemSub, { color: theme.textMuted }]}>
-                Simpan URL baru ke {currentCollection.name}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {!isSubcollection && (
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={() => {
-                setShowMenuSheet(false);
-                setShowSubSheet(true);
-              }}
-            >
-              <View style={[styles.menuIconSquare, { backgroundColor: "#A6E3D1" }]}>
-                <FolderPlus size={18} color="#000000" />
-              </View>
-              <View style={styles.menuItemTextCol}>
-                <Text style={[styles.menuItemTitle, { color: theme.text }]}>Tambah Subkoleksi</Text>
-                <Text style={[styles.menuItemSub, { color: theme.textMuted }]}>
-                  Buat subfolder di dalam koleksi ini
-                </Text>
-              </View>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => {
-              setShowMenuSheet(false);
-              setShowEditSheet(true);
-            }}
-          >
-            <View style={[styles.menuIconSquare, { backgroundColor: "#8FC9FF" }]}>
-              <Edit3 size={18} color="#000000" />
-            </View>
-            <View style={styles.menuItemTextCol}>
-              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Edit Koleksi</Text>
-              <Text style={[styles.menuItemSub, { color: theme.textMuted }]}>
-                Ubah nama, warna, atau ikon
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => {
-              setShowMenuSheet(false);
-              setShowShareSheet(true);
-            }}
-          >
-            <View style={[styles.menuIconSquare, { backgroundColor: "#D0B7FF" }]}>
-              <Share2 size={18} color="#000000" />
-            </View>
-            <View style={styles.menuItemTextCol}>
-              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Bagikan Koleksi</Text>
-              <Text style={[styles.menuItemSub, { color: theme.textMuted }]}>
-                Kirim daftar link ke aplikasi lain
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {!currentCollection.isSystem && (
-            <TouchableOpacity
-              style={[styles.menuItem, styles.menuItemDanger]}
-              onPress={() => {
-                setShowMenuSheet(false);
-                setShowDeleteConfirm(true);
-              }}
-            >
-              <View style={[styles.menuIconSquare, { backgroundColor: "#FEE2E2" }]}>
-                <Trash2 size={18} color="#EF4444" />
-              </View>
-              <View style={styles.menuItemTextCol}>
-                <Text style={[styles.menuItemTitle, { color: "#EF4444" }]}>Hapus Koleksi</Text>
-                <Text style={[styles.menuItemSub, { color: theme.textMuted }]}>
-                  Hapus folder ini (link akan dipindah ke Utama)
-                </Text>
-              </View>
-            </TouchableOpacity>
-          )}
-        </View>
-      </NeoBottomSheet>
+        onAddLink={() => setShowSaveSheet(true)}
+        onAddSubcollection={() => setShowSubSheet(true)}
+        onEdit={() => setShowEditSheet(true)}
+        onShare={() => setShowShareSheet(true)}
+        onDelete={() => setShowDeleteConfirm(true)}
+      />
 
       {/* Save Link Sheet */}
       <SaveLinkSheet
@@ -745,7 +559,7 @@ export default function CollectionScreen() {
         }}
         onRequestCreateCollection={() => {
           setShowSaveSheet(false);
-          setShowSubSheet(true);
+          setTimeout(() => setShowSubSheet(true), 200);
         }}
       />
 
@@ -821,52 +635,52 @@ export default function CollectionScreen() {
       />
 
       {/* Share Subcollection Sheet */}
-      {targetSharingCol && (
-        <ShareCollectionSheet
-          visible={!!targetSharingCol}
-          collection={targetSharingCol}
-          items={items}
-          subcollections={collections.filter((c) => c.parentId === targetSharingCol.id)}
-          onClose={() => setTargetSharingCol(null)}
-        />
-      )}
+      <ShareCollectionSheet
+        visible={!!targetSharingCol}
+        collection={targetSharingCol}
+        items={items}
+        subcollections={
+          targetSharingCol
+            ? collections.filter((c) => c.parentId === targetSharingCol.id)
+            : []
+        }
+        onClose={() => setTargetSharingCol(null)}
+      />
 
       {/* Edit Subcollection Sheet */}
-      {targetEditingCol && (
-        <CollectionFormSheet
-          visible={!!targetEditingCol}
-          editingCollection={targetEditingCol}
-          existingCollections={collections}
-          onClose={() => setTargetEditingCol(null)}
-          onSave={(data) => {
+      <CollectionFormSheet
+        visible={!!targetEditingCol}
+        editingCollection={targetEditingCol}
+        existingCollections={collections}
+        onClose={() => setTargetEditingCol(null)}
+        onSave={(data) => {
+          if (targetEditingCol) {
             updateCollection(targetEditingCol.id, data);
-            setTargetEditingCol(null);
-            // Jika subkoleksi dipindahkan menjadi koleksi utama, arahkan ke /home
-            if (!data.parentId) {
-              router.replace("/home");
-            }
-          }}
-        />
-      )}
+          }
+          setTargetEditingCol(null);
+          // Jika subkoleksi dipindahkan menjadi koleksi utama, arahkan ke /home
+          if (!data.parentId) {
+            router.replace("/home");
+          }
+        }}
+      />
 
       {/* Delete Subcollection Confirmation Modal */}
-      {targetDeletingCol && (
-        <NeoConfirmModal
-          visible={!!targetDeletingCol}
-          title={`Hapus "${targetDeletingCol.name}"?`}
-          message="Subkoleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
-          confirmText="Ya, Hapus"
-          cancelText="Batal"
-          isDestructive
-          onConfirm={() => {
-            if (targetDeletingCol) {
-              deleteCollection(targetDeletingCol.id);
-              setTargetDeletingCol(null);
-            }
-          }}
-          onCancel={() => setTargetDeletingCol(null)}
-        />
-      )}
+      <NeoConfirmModal
+        visible={!!targetDeletingCol}
+        title={targetDeletingCol ? `Hapus "${targetDeletingCol.name}"?` : "Hapus Subkoleksi?"}
+        message="Subkoleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
+        confirmText="Ya, Hapus"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={() => {
+          if (targetDeletingCol) {
+            deleteCollection(targetDeletingCol.id);
+            setTargetDeletingCol(null);
+          }
+        }}
+        onCancel={() => setTargetDeletingCol(null)}
+      />
 
       {/* Item Quick Action Modal on Long Press */}
       <ItemQuickActionModal
@@ -881,307 +695,95 @@ export default function CollectionScreen() {
       />
 
       {/* Delete Item Confirmation Modal */}
-      {deletingItem && (
-        <NeoConfirmModal
-          visible={!!deletingItem}
-          title={`Hapus Simpanan?`}
-          message={`Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`}
-          confirmText="Ya, Hapus"
-          cancelText="Batal"
-          isDestructive
-          onConfirm={() => {
-            if (deletingItem) {
-              deleteLink(deletingItem.id);
-              setDeletingItem(null);
-            }
-          }}
-          onCancel={() => setDeletingItem(null)}
-        />
-      )}
+      <NeoConfirmModal
+        visible={!!deletingItem}
+        title={`Hapus Simpanan?`}
+        message={
+          deletingItem
+            ? `Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`
+            : ""
+        }
+        confirmText="Ya, Hapus"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={() => {
+          if (deletingItem) {
+            deleteLink(deletingItem.id);
+            setDeletingItem(null);
+          }
+        }}
+        onCancel={() => setDeletingItem(null)}
+      />
 
       {/* Sort Menu Modal Dropdown */}
-      <Modal
-        transparent
+      <NeoDropdownMenuModal
         visible={sortMenuVisible}
-        animationType="fade"
-        onRequestClose={() => setSortMenuVisible(false)}
-      >
-        <Pressable
-          style={styles.sortModalOverlay}
-          onPress={() => setSortMenuVisible(false)}
-        />
-
-        <View
-          style={[
-            styles.sortDropdownCard,
-            {
-              top: sortMenuPos.top,
-              right: sortMenuPos.right,
-              backgroundColor: theme.card,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.sortDropdownHead,
-              { borderBottomColor: isDark ? "#4A4640" : "#EAE6DE" },
-            ]}
-          >
-            <Text style={[styles.sortDropdownHeadText, { color: theme.textMuted }]}>
-              URUTKAN SIMPANAN
-            </Text>
-          </View>
-
-          {[
-            {
-              id: "newest" as SortOption,
-              label: "Terbaru",
-              desc: "Dibuat paling baru",
-              icon: <Clock size={15} color="#000000" />,
-            },
-            {
-              id: "oldest" as SortOption,
-              label: "Terlama",
-              desc: "Dibuat paling awal",
-              icon: <History size={15} color="#000000" />,
-            },
-            {
-              id: "title" as SortOption,
-              label: "Nama A–Z",
-              desc: "Urut abjad alfabet",
-              icon: <ArrowDownAZ size={15} color="#000000" />,
-            },
-          ].map((opt, idx, arr) => {
-            const isSelected = sortOption === opt.id;
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                activeOpacity={0.75}
-                style={[
-                  styles.sortDropdownRow,
-                  isSelected &&
-                    (isDark
-                      ? styles.sortDropdownRowSelectedDark
-                      : styles.sortDropdownRowSelected),
-                  idx < arr.length - 1 && styles.sortDropdownRowBorder,
-                  { borderBottomColor: isDark ? "#4A4640" : "#F0ECE1" },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setSortOption(opt.id);
-                  setSortMenuVisible(false);
-                }}
-              >
-                <View style={styles.sortRowLeft}>
-                  <View
-                    style={[
-                      styles.sortIconCircle,
-                      isSelected
-                        ? styles.sortIconCircleSelected
-                        : {
-                            backgroundColor: isDark ? "#33302A" : "#F5F0E8",
-                            borderColor: isDark ? "#4A4640" : "#000000",
-                          },
-                    ]}
-                  >
-                    {React.cloneElement(opt.icon, {
-                      color: isSelected
-                        ? "#000000"
-                        : isDark
-                        ? "#F7CB54"
-                        : "#000000",
-                    })}
-                  </View>
-                  <View>
-                    <Text
-                      style={[
-                        styles.sortRowLabel,
-                        {
-                          color: isSelected
-                            ? isDark
-                              ? "#F7CB54"
-                              : "#000000"
-                            : theme.text,
-                        },
-                      ]}
-                    >
-                      {opt.label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.sortRowDesc,
-                        {
-                          color: isSelected
-                            ? isDark
-                              ? "#DDD6CA"
-                              : "#5A544A"
-                            : theme.textMuted,
-                        },
-                      ]}
-                    >
-                      {opt.desc}
-                    </Text>
-                  </View>
-                </View>
-
-                {isSelected && (
-                  <View style={styles.sortCheckPill}>
-                    <Check size={12} color="#000000" strokeWidth={3} />
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </Modal>
+        title="URUTKAN SIMPANAN"
+        selectedValue={sortOption}
+        position={sortMenuPos}
+        onSelect={setSortOption}
+        onClose={() => setSortMenuVisible(false)}
+        options={[
+          {
+            id: "newest",
+            label: "Terbaru",
+            desc: "Dibuat paling baru",
+            icon: <Clock size={15} color="#000000" />,
+          },
+          {
+            id: "oldest",
+            label: "Terlama",
+            desc: "Dibuat paling awal",
+            icon: <History size={15} color="#000000" />,
+          },
+          {
+            id: "title",
+            label: "Nama A–Z",
+            desc: "Urut abjad alfabet",
+            icon: <ArrowDownAZ size={15} color="#000000" />,
+          },
+        ]}
+      />
 
       {/* Filter Menu Modal Dropdown */}
-      <Modal
-        transparent
+      <NeoDropdownMenuModal
         visible={filterMenuVisible}
-        animationType="fade"
-        onRequestClose={() => setFilterMenuVisible(false)}
-      >
-        <Pressable
-          style={styles.sortModalOverlay}
-          onPress={() => setFilterMenuVisible(false)}
-        />
-
-        <View
-          style={[
-            styles.sortDropdownCard,
-            {
-              top: filterMenuPos.top,
-              right: filterMenuPos.right,
-              backgroundColor: theme.card,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.sortDropdownHead,
-              { borderBottomColor: isDark ? "#4A4640" : "#EAE6DE" },
-            ]}
-          >
-            <Text style={[styles.sortDropdownHeadText, { color: theme.textMuted }]}>
-              FILTER SIMPANAN
-            </Text>
-          </View>
-
-          {[
-            {
-              id: "all" as const,
-              label: "Semua",
-              desc: `Semua simpanan (${collectionItems.length})`,
-              icon: <Layers size={15} color="#000000" />,
-            },
-            {
-              id: "unreviewed" as const,
-              label: "Belum Ditinjau",
-              desc: `Perlu ditinjau (${collectionItems.filter((i) => !i.isReviewed).length})`,
-              icon: <CheckCircle2 size={15} color="#000000" />,
-            },
-            {
-              id: "pinned" as const,
-              label: "Disematkan",
-              desc: `Item favorit (${collectionItems.filter((i) => i.isPinned).length})`,
-              icon: <Pin size={15} color="#000000" />,
-            },
-            ...(collectionItems.some((i) => i.deadline)
-              ? [
-                  {
-                    id: "deadline" as const,
-                    label: "Tenggat",
-                    desc: `Ada pengingat (${collectionItems.filter((i) => i.deadline).length})`,
-                    icon: <Clock size={15} color="#000000" />,
-                  },
-                ]
-              : []),
-          ].map((opt, idx, arr) => {
-            const isSelected = filterType === opt.id;
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                activeOpacity={0.75}
-                style={[
-                  styles.sortDropdownRow,
-                  isSelected &&
-                    (isDark
-                      ? styles.sortDropdownRowSelectedDark
-                      : styles.sortDropdownRowSelected),
-                  idx < arr.length - 1 && styles.sortDropdownRowBorder,
-                  { borderBottomColor: isDark ? "#4A4640" : "#F0ECE1" },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setFilterType(opt.id);
-                  setFilterMenuVisible(false);
-                }}
-              >
-                <View style={styles.sortRowLeft}>
-                  <View
-                    style={[
-                      styles.sortIconCircle,
-                      isSelected
-                        ? styles.sortIconCircleSelected
-                        : {
-                            backgroundColor: isDark ? "#33302A" : "#F5F0E8",
-                            borderColor: isDark ? "#4A4640" : "#000000",
-                          },
-                    ]}
-                  >
-                    {React.cloneElement(opt.icon, {
-                      color: isSelected
-                        ? "#000000"
-                        : isDark
-                        ? "#F7CB54"
-                        : "#000000",
-                    })}
-                  </View>
-                  <View>
-                    <Text
-                      style={[
-                        styles.sortRowLabel,
-                        {
-                          color: isSelected
-                            ? isDark
-                              ? "#F7CB54"
-                              : "#000000"
-                            : theme.text,
-                        },
-                      ]}
-                    >
-                      {opt.label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.sortRowDesc,
-                        {
-                          color: isSelected
-                            ? isDark
-                              ? "#DDD6CA"
-                              : "#5A544A"
-                            : theme.textMuted,
-                        },
-                      ]}
-                    >
-                      {opt.desc}
-                    </Text>
-                  </View>
-                </View>
-
-                {isSelected && (
-                  <View style={styles.sortCheckPill}>
-                    <Check size={12} color="#000000" strokeWidth={3} />
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </Modal>
+        title="FILTER SIMPANAN"
+        selectedValue={filterType}
+        position={filterMenuPos}
+        onSelect={setFilterType}
+        onClose={() => setFilterMenuVisible(false)}
+        options={[
+          {
+            id: "all",
+            label: "Semua",
+            desc: `Semua simpanan (${collectionItems.length})`,
+            icon: <Layers size={15} color="#000000" />,
+          },
+          {
+            id: "unreviewed",
+            label: "Belum Ditinjau",
+            desc: `Perlu ditinjau (${collectionItems.filter((i) => !i.isReviewed).length})`,
+            icon: <CheckCircle2 size={15} color="#000000" />,
+          },
+          {
+            id: "pinned",
+            label: "Disematkan",
+            desc: `Item favorit (${collectionItems.filter((i) => i.isPinned).length})`,
+            icon: <Pin size={15} color="#000000" />,
+          },
+          ...(collectionItems.some((i) => i.deadline)
+            ? [
+                {
+                  id: "deadline" as const,
+                  label: "Tenggat",
+                  desc: `Ada pengingat (${collectionItems.filter((i) => i.deadline).length})`,
+                  icon: <Clock size={15} color="#000000" />,
+                },
+              ]
+            : []),
+        ]}
+      />
     </SafeAreaView>
   );
 }
@@ -1422,82 +1024,6 @@ const styles = StyleSheet.create({
     width: "47.5%",
     marginBottom: 18,
   },
-  emptyCard: {
-    borderWidth: 2,
-    borderRadius: 14,
-    paddingVertical: 32,
-    paddingHorizontal: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 3.5, height: 3.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 3,
-    marginTop: 8,
-    marginBottom: 24,
-  },
-  emptyIconBox: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  emptyTitle: {
-    fontSize: 17,
-    fontWeight: "900",
-    letterSpacing: -0.4,
-    marginBottom: 6,
-    textAlign: "center",
-  },
-  emptyDesc: {
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-    marginBottom: 18,
-    maxWidth: 290,
-  },
-  emptyGuideBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    borderWidth: 2,
-    borderRadius: 8,
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  emptyGuideBtnText: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  emptyResetBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderWidth: 2,
-    borderRadius: 8,
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  emptyResetBtnText: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
   fabBtn: {
     position: "absolute",
     bottom: 24,
@@ -1516,40 +1042,6 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 6,
     zIndex: 99,
-  },
-  menuList: {
-    paddingVertical: 8,
-  },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E5E1D8",
-    gap: 12,
-  },
-  menuItemDanger: {
-    borderBottomWidth: 0,
-  },
-  menuIconSquare: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  menuItemTextCol: {
-    flex: 1,
-  },
-  menuItemTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  menuItemSub: {
-    fontSize: 11,
-    marginTop: 2,
   },
   itemsSectionHead: {
     flexDirection: "row",
@@ -1592,87 +1084,5 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     flex: 1,
     textAlign: "left",
-  },
-  sortModalOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.25)",
-  },
-  sortDropdownCard: {
-    position: "absolute",
-    width: 220,
-    borderRadius: 12,
-    borderWidth: 2,
-    padding: 6,
-    ...NEO_SHADOW_SM,
-    zIndex: 9999,
-  },
-  sortDropdownHead: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: "#EAE6DE",
-    marginBottom: 4,
-  },
-  sortDropdownHeadText: {
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 0.5,
-  },
-  sortDropdownRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  sortDropdownRowSelected: {
-    backgroundColor: "#FFF9E6",
-  },
-  sortDropdownRowSelectedDark: {
-    backgroundColor: "#363022",
-  },
-  sortDropdownRowBorder: {
-    borderBottomWidth: 1,
-  },
-  sortRowLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  sortIconCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: "#000000",
-    backgroundColor: "#F5F0E8",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  sortIconCircleSelected: {
-    backgroundColor: "#F7CB54",
-  },
-  sortRowLabel: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  sortRowDesc: {
-    fontSize: 10,
-    fontWeight: "500",
-  },
-  sortCheckPill: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "#F7CB54",
-    borderWidth: 1.5,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
   },
 });
