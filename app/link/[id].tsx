@@ -58,6 +58,9 @@ export default function LinkDetailScreen() {
   const router = useRouter();
 
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
+  const notificationsEnabled = useSimpanInStore(
+    (state) => state.settings.notificationsEnabled
+  );
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
   const collections = useSimpanInStore((state) => state.collections);
@@ -117,13 +120,16 @@ export default function LinkDetailScreen() {
       await cancelDeadlineNotification(currentItem.reminderNotificationId);
     }
     const reminderTime = calculateReminderTimestamp(newDeadline, newTiming);
-    const notifId = await scheduleDeadlineNotification({
-      itemId: currentItem.id,
-      title: currentItem.title,
-      deadlineTimestamp: newDeadline,
-      reminderTimestamp: reminderTime,
-      timing: newTiming,
-    });
+    const notifId = notificationsEnabled
+      ? await scheduleDeadlineNotification({
+          itemId: currentItem.id,
+          title: currentItem.title,
+          deadlineTimestamp: newDeadline,
+          reminderTimestamp: reminderTime,
+          timing: newTiming,
+          enabled: notificationsEnabled,
+        })
+      : null;
 
     updateLink(currentItem.id, {
       deadline: newDeadline,

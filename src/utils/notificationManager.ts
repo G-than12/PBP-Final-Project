@@ -1,19 +1,57 @@
 import { Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import { formatDeadlineDate } from "./deadlineNumberDetector";
 
-// Configure how notifications should behave when app is in foreground
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+const UNREVIEWED_NOTIF_ID_KEY = "simpanin_unreviewed_notif_id_v1";
+
+// Configure how notifications behave when app is in foreground (native only)
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 let unreviewedNotificationId: string | null = null;
+let notificationsEnabledFlag = false;
+
+export function syncNotificationEnabledState(enabled: boolean): void {
+  notificationsEnabledFlag = Boolean(enabled);
+}
+
+async function ensureAndroidChannel(): Promise<void> {
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync("simpanin_reminders", {
+    name: "Pengingat SimpanIn",
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250],
+    lightColor: "#F7CB54",
+  });
+}
+
+/**
+ * Checks whether OS notification permission is already granted without prompting UI.
+ */
+export async function hasNotificationPermission(): Promise<boolean> {
+  if (Platform.OS === "web") {
+    return typeof Notification !== "undefined" && Notification.permission === "granted";
+  }
+
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== "granted") return false;
+    await ensureAndroidChannel();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Request real notification permissions from the OS
@@ -40,15 +78,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
       return false;
     }
 
-    if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("simpanin_reminders", {
-        name: "Pengingat SimpanIn",
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: "#F7CB54",
-      });
-    }
-
+    await ensureAndroidChannel();
     return true;
   } catch (err) {
     console.warn("Error requesting notification permission:", err);
@@ -63,6 +93,19 @@ export async function sendImmediateTestNotification(unreviewedCount = 0): Promis
   const granted = await requestNotificationPermission();
   if (!granted) return false;
 
+  if (Platform.OS === "web") {
+    try {
+      const bodyText =
+        unreviewedCount > 0
+          ? `Ada ${unreviewedCount} simpanan yang belum kamu lihat. Yuk, geser di Mode Fokus!`
+          : "Pengingat SimpanIn aktif! Kami akan mengingatkanmu saat simpananmu menumpuk.";
+      new Notification("SimpanIn · Jangan Lupakan Simpananmu", { body: bodyText });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   try {
     const bodyText =
       unreviewedCount > 0
@@ -76,7 +119,7 @@ export async function sendImmediateTestNotification(unreviewedCount = 0): Promis
         data: { url: "/focus" },
         sound: true,
       },
-      trigger: null, // trigger null = fire immediately
+      trigger: null,
     });
 
     return true;
@@ -86,37 +129,80 @@ export async function sendImmediateTestNotification(unreviewedCount = 0): Promis
   }
 }
 
-/**
- * Schedule recurring unreviewed links reminder
- */
-export async function scheduleUnreviewedReminder(unreviewedCount: number) {
-  if (unreviewedCount <= 0) return;
+export async function cancelUnreviewedReminder(): Promise<void> {
+  if (Platform.OS === "web") {
+    unreviewedNotificationId = null;
+    return;
+  }
 
   try {
-    if (unreviewedNotificationId) {
-      await Notifications.cancelScheduledNotificationAsync(unreviewedNotificationId);
-      unreviewedNotificationId = null;
-    }
+    const storedId = await AsyncStorage.getItem(UNREVIEWED_NOTIF_ID_KEY);
+    const idsToCancel = new Set<string>();
+    if (unreviewedNotificationId) idsToCancel.add(unreviewedNotificationId);
+    if (storedId) idsToCancel.add(storedId);
 
-    unreviewedNotificationId = await Notifications.scheduleNotificationAsync({
-      content: {
-        title: "SimpanIn · Pengingat Santai",
-        body: `Ada ${unreviewedCount} link favorit yang belum sempat kamu buka. Tinjau sebentar di Mode Fokus yuk!`,
-        data: { url: "/focus" },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: 60 * 60 * 6, // Every 6 hours or scheduled interval
-        repeats: true,
-      },
-    });
+    for (const id of idsToCancel) {
+      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    }
+    unreviewedNotificationId = null;
+    await AsyncStorage.removeItem(UNREVIEWED_NOTIF_ID_KEY);
   } catch (err) {
-    console.warn("Failed to schedule reminder:", err);
+    console.warn("Failed to cancel unreviewed reminder:", err);
   }
 }
 
 /**
- * Schedule a native local notification for an item's deadline
+ * Schedule recurring unreviewed links reminder (native only, respects `notificationsEnabled`).
+ * Persists notification ID in AsyncStorage so it stays cancellable across app restarts.
+ */
+export async function scheduleUnreviewedReminder(
+  unreviewedCount: number,
+  options?: { enabled?: boolean; promptPermission?: boolean }
+): Promise<string | null> {
+  const isEnabled = options?.enabled ?? notificationsEnabledFlag;
+  if (Platform.OS === "web" || !isEnabled) {
+    return null;
+  }
+
+  if (unreviewedCount <= 0) {
+    await cancelUnreviewedReminder();
+    return null;
+  }
+
+  const granted = options?.promptPermission
+    ? await requestNotificationPermission()
+    : await hasNotificationPermission();
+  if (!granted) return null;
+
+  try {
+    await cancelUnreviewedReminder();
+
+    const nextId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: "SimpanIn · Pengingat Santai",
+        body: `Ada ${unreviewedCount} link favorit yang belum sempat kamu buka. Tinjau sebentar di Mode Fokus yuk!`,
+        data: { url: "/focus" },
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: 60 * 60 * 6,
+        repeats: true,
+        channelId: "simpanin_reminders",
+      },
+    });
+
+    unreviewedNotificationId = nextId;
+    await AsyncStorage.setItem(UNREVIEWED_NOTIF_ID_KEY, nextId);
+    return nextId;
+  } catch (err) {
+    console.warn("Failed to schedule reminder:", err);
+    return null;
+  }
+}
+
+/**
+ * Schedule a native local notification for an item's deadline (native only, respects `notificationsEnabled`).
  */
 export async function scheduleDeadlineNotification({
   itemId,
@@ -124,14 +210,29 @@ export async function scheduleDeadlineNotification({
   deadlineTimestamp,
   reminderTimestamp,
   timing,
+  enabled,
+  promptPermission = true,
 }: {
   itemId: string;
   title: string;
   deadlineTimestamp: number;
   reminderTimestamp: number;
   timing: "h3" | "h1" | "h0" | "custom";
+  enabled?: boolean;
+  promptPermission?: boolean;
 }): Promise<string | null> {
-  const granted = await requestNotificationPermission();
+  if (Platform.OS === "web") {
+    return null;
+  }
+
+  const isEnabled = enabled ?? notificationsEnabledFlag;
+  if (!isEnabled) {
+    return null;
+  }
+
+  const granted = promptPermission
+    ? await requestNotificationPermission()
+    : await hasNotificationPermission();
   if (!granted) return null;
 
   try {
@@ -147,7 +248,10 @@ export async function scheduleDeadlineNotification({
     const now = Date.now();
     let triggerDate = new Date(reminderTimestamp);
     if (reminderTimestamp <= now) {
-      // If trigger time has already passed, schedule 5 seconds from now so it fires for test/review
+      if (deadlineTimestamp <= now && !promptPermission) {
+        return null;
+      }
+      // If reminder window already passed for an upcoming deadline, fire shortly as catch-up
       triggerDate = new Date(now + 5000);
     }
 
@@ -176,7 +280,7 @@ export async function scheduleDeadlineNotification({
  * Cancel an item's scheduled deadline notification
  */
 export async function cancelDeadlineNotification(notificationId?: string | null) {
-  if (!notificationId) return;
+  if (Platform.OS === "web" || !notificationId) return;
   try {
     await Notifications.cancelScheduledNotificationAsync(notificationId);
   } catch (err) {
@@ -188,9 +292,11 @@ export async function cancelDeadlineNotification(notificationId?: string | null)
  * Cancel all scheduled notifications when turned off
  */
 export async function cancelAllReminders() {
+  unreviewedNotificationId = null;
+  if (Platform.OS === "web") return;
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
-    unreviewedNotificationId = null;
+    await AsyncStorage.removeItem(UNREVIEWED_NOTIF_ID_KEY);
   } catch (err) {
     console.warn("Failed to cancel reminders:", err);
   }

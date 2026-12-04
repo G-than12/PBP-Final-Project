@@ -86,6 +86,9 @@ export function SaveLinkSheet({
   const autoExtractMetadata = useSimpanInStore(
     (state) => state.settings.autoExtractMetadata
   );
+  const notificationsEnabled = useSimpanInStore(
+    (state) => state.settings.notificationsEnabled
+  );
   const items = useSimpanInStore((state) => state.items);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
@@ -341,7 +344,7 @@ export function SaveLinkSheet({
     const finalTitle = title.trim() || parsed.inferredTitle;
 
     let notificationId: string | null = null;
-    if (deadline) {
+    if (deadline && notificationsEnabled) {
       const reminderTime = calculateReminderTimestamp(deadline, reminderTiming);
       notificationId = await scheduleDeadlineNotification({
         itemId: "temp_" + Date.now(),
@@ -349,6 +352,7 @@ export function SaveLinkSheet({
         deadlineTimestamp: deadline,
         reminderTimestamp: reminderTime,
         timing: reminderTiming,
+        enabled: notificationsEnabled,
       });
     }
 
