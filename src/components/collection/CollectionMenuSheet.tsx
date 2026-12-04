@@ -1,6 +1,13 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { Plus, FolderPlus, Edit3, Share2, Trash2 } from "lucide-react-native";
+import {
+  Plus,
+  FolderPlus,
+  Edit3,
+  Share2,
+  Trash2,
+  CheckSquare,
+} from "lucide-react-native";
 import { NeoBottomSheet } from "../ui/NeoBottomSheet";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 
@@ -9,10 +16,12 @@ interface CollectionMenuSheetProps {
   collectionName: string;
   isSubcollection: boolean;
   isSystem?: boolean;
+  canSelectMultiple?: boolean;
   isDark: boolean;
   onClose: () => void;
   onAddLink: () => void;
   onAddSubcollection: () => void;
+  onStartMultiSelect?: () => void;
   onEdit: () => void;
   onShare: () => void;
   onDelete: () => void;
@@ -23,10 +32,12 @@ export function CollectionMenuSheet({
   collectionName,
   isSubcollection,
   isSystem = false,
+  canSelectMultiple = false,
   isDark,
   onClose,
   onAddLink,
   onAddSubcollection,
+  onStartMultiSelect,
   onEdit,
   onShare,
   onDelete,
@@ -42,7 +53,7 @@ export function CollectionMenuSheet({
     <NeoBottomSheet visible={visible} title="Opsi Koleksi" onClose={onClose}>
       <View style={styles.menuList}>
         <TouchableOpacity
-          style={styles.menuItem}
+          style={[styles.menuItem, { borderBottomColor: theme.border }]}
           onPress={() => triggerAfterClose(onAddLink)}
         >
           <View style={[styles.menuIconSquare, { backgroundColor: "#F7CB54" }]}>
@@ -60,7 +71,7 @@ export function CollectionMenuSheet({
 
         {!isSubcollection && (
           <TouchableOpacity
-            style={styles.menuItem}
+            style={[styles.menuItem, { borderBottomColor: theme.border }]}
             onPress={() => triggerAfterClose(onAddSubcollection)}
           >
             <View style={[styles.menuIconSquare, { backgroundColor: "#A6E3D1" }]}>
@@ -77,8 +88,27 @@ export function CollectionMenuSheet({
           </TouchableOpacity>
         )}
 
+        {canSelectMultiple && onStartMultiSelect ? (
+          <TouchableOpacity
+            style={[styles.menuItem, { borderBottomColor: theme.border }]}
+            onPress={() => triggerAfterClose(onStartMultiSelect)}
+          >
+            <View style={[styles.menuIconSquare, { backgroundColor: "#FFE7A3" }]}>
+              <CheckSquare size={18} color="#000000" />
+            </View>
+            <View style={styles.menuItemTextCol}>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>
+                Pilih Banyak Simpanan
+              </Text>
+              <Text style={[styles.menuItemSub, { color: theme.textMuted }]}>
+                Pindahkan, beri tag, atau hapus sekaligus
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ) : null}
+
         <TouchableOpacity
-          style={styles.menuItem}
+          style={[styles.menuItem, { borderBottomColor: theme.border }]}
           onPress={() => triggerAfterClose(onEdit)}
         >
           <View style={[styles.menuIconSquare, { backgroundColor: "#8FC9FF" }]}>
@@ -95,7 +125,11 @@ export function CollectionMenuSheet({
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.menuItem}
+          style={[
+            styles.menuItem,
+            { borderBottomColor: theme.border },
+            isSystem && styles.menuItemLast,
+          ]}
           onPress={() => triggerAfterClose(onShare)}
         >
           <View style={[styles.menuIconSquare, { backgroundColor: "#D0B7FF" }]}>
@@ -147,6 +181,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   menuItemDanger: {
+    borderBottomWidth: 0,
+  },
+  menuItemLast: {
     borderBottomWidth: 0,
   },
   menuIconSquare: {

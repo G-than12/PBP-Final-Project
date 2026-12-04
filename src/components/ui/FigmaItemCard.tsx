@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, StyleSheet, Pressable, Animated } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Pin, Clock } from "lucide-react-native";
+import { Pin, Clock, Check } from "lucide-react-native";
 import { SavedItem } from "../../types/models";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
@@ -23,6 +23,8 @@ export interface FigmaItemCardProps {
   onLongPress?: (rect: ItemLayoutRect) => void;
   showCollection?: boolean;
   layout?: "grid" | "horizontal";
+  selectionMode?: boolean;
+  isSelected?: boolean;
 }
 
 export function FigmaItemCard({
@@ -31,6 +33,8 @@ export function FigmaItemCard({
   onLongPress,
   showCollection = true,
   layout = "grid",
+  selectionMode = false,
+  isSelected = false,
 }: FigmaItemCardProps) {
   const cardRef = React.useRef<any>(null);
   const scaleAnim = React.useRef(new Animated.Value(1)).current;
@@ -91,6 +95,12 @@ export function FigmaItemCard({
     }
   };
 
+  const cardBorderColor = selectionMode && isSelected
+    ? "#F7CB54"
+    : isDark
+    ? "#4A4640"
+    : "#000000";
+
   if (layout === "horizontal") {
     return (
       <Animated.View
@@ -103,7 +113,7 @@ export function FigmaItemCard({
           onPress={handlePress}
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}
-          onLongPress={onLongPress ? handleLongPress : undefined}
+          onLongPress={!selectionMode && onLongPress ? handleLongPress : undefined}
           delayLongPress={300}
         >
           {({ pressed }) => (
@@ -112,7 +122,7 @@ export function FigmaItemCard({
                 styles.cardHorizontal,
                 {
                   backgroundColor: theme.card,
-                  borderColor: isDark ? "#4A4640" : "#000000",
+                  borderColor: cardBorderColor,
                 },
                 pressed ? styles.pressedOffset : styles.hardShadow,
               ]}
@@ -124,10 +134,25 @@ export function FigmaItemCard({
             symbolSize="sm"
             style={styles.visualBoxHorizontal}
           >
-            {!item.isReviewed && (
-              <View style={styles.freshBadge}>
-                <Text style={styles.freshBadgeText}>BARU</Text>
+            {selectionMode ? (
+              <View
+                style={[
+                  styles.selectBoxHorizontal,
+                  isSelected
+                    ? styles.selectBoxChecked
+                    : [styles.selectBoxUnchecked, { backgroundColor: theme.surface }],
+                ]}
+              >
+                {isSelected ? (
+                  <Check size={12} color="#000000" strokeWidth={3.2} />
+                ) : null}
               </View>
+            ) : (
+              !item.isReviewed && (
+                <View style={styles.freshBadge}>
+                  <Text style={styles.freshBadgeText}>BARU</Text>
+                </View>
+              )
             )}
             {item.isPinned && (
               <View style={styles.pinBadgeHorizontal}>
@@ -214,7 +239,7 @@ export function FigmaItemCard({
         onPress={handlePress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        onLongPress={onLongPress ? handleLongPress : undefined}
+        onLongPress={!selectionMode && onLongPress ? handleLongPress : undefined}
         delayLongPress={300}
       >
         {({ pressed }) => (
@@ -223,7 +248,7 @@ export function FigmaItemCard({
               styles.card,
               {
                 backgroundColor: theme.card,
-                borderColor: isDark ? "#4A4640" : "#000000",
+                borderColor: cardBorderColor,
               },
               pressed ? styles.pressedOffset : styles.hardShadow,
             ]}
@@ -235,11 +260,26 @@ export function FigmaItemCard({
           symbolSize="md"
           style={styles.visualBox}
         >
-          {/* BARU Badge */}
-          {!item.isReviewed && (
-            <View style={styles.freshBadge}>
-              <Text style={styles.freshBadgeText}>BARU</Text>
+          {/* Selection checkbox OR BARU Badge */}
+          {selectionMode ? (
+            <View
+              style={[
+                styles.selectBoxGrid,
+                isSelected
+                  ? styles.selectBoxChecked
+                  : [styles.selectBoxUnchecked, { backgroundColor: theme.surface }],
+              ]}
+            >
+              {isSelected ? (
+                <Check size={13} color="#000000" strokeWidth={3.2} />
+              ) : null}
             </View>
+          ) : (
+            !item.isReviewed && (
+              <View style={styles.freshBadge}>
+                <Text style={styles.freshBadgeText}>BARU</Text>
+              </View>
+            )
           )}
 
           {/* Pin Badge */}
@@ -426,6 +466,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 2,
     borderRadius: 3,
+  },
+  selectBoxGrid: {
+    position: "absolute",
+    top: 6,
+    left: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 4,
+  },
+  selectBoxHorizontal: {
+    position: "absolute",
+    top: 5,
+    left: 5,
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 2,
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 4,
+  },
+  selectBoxChecked: {
+    backgroundColor: "#F7CB54",
+    borderColor: "#000000",
+  },
+  selectBoxUnchecked: {
+    borderColor: "#000000",
   },
   freshBadgeText: {
     fontSize: 7,

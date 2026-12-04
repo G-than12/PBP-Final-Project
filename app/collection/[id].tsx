@@ -11,7 +11,7 @@ import {
   Animated,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
   ChevronLeft,
@@ -19,14 +19,17 @@ import {
   MoreHorizontal,
   Plus,
   X,
-  Layers,
-  CheckCircle2,
-  Pin,
   ChevronDown,
   Clock,
   History,
   ArrowDownAZ,
-  SlidersHorizontal,
+  LayoutGrid,
+  List,
+  CheckSquare,
+  CheckCheck,
+  FolderInput,
+  Tag,
+  Trash2,
 } from "lucide-react-native";
 import * as Linking from "expo-linking";
 import * as Sharing from "expo-sharing";
@@ -50,8 +53,20 @@ import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ShareCollectionSheet } from "../../src/components/sheets/ShareCollectionSheet";
 import { ShareGuideModal } from "../../src/components/sheets/ShareGuideModal";
+import { MoveCollectionSheet } from "../../src/components/sheets/MoveCollectionSheet";
+import { TagManagerSheet } from "../../src/components/sheets/TagManagerSheet";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
+import { useModalTransition } from "../../src/components/ui/useModalTransition";
 import { safeBack } from "../../src/utils/navigation";
+import { showNeoToast } from "../../src/store/useToastStore";
+import {
+  notifyLinkCopiedToast,
+  notifyLinkSavedToast,
+  notifyTogglePinToast,
+  performDeleteCollectionWithUndo,
+  performDeleteLinkWithUndo,
+  performDeleteLinksWithUndo,
+} from "../../src/utils/feedbackActions";
 
 export default function CollectionScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
@@ -60,18 +75,30 @@ export default function CollectionScreen() {
 
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const insets = useSafeAreaInsets();
 
   const collections = useSimpanInStore((state) => state.collections);
   const items = useSimpanInStore((state) => state.items);
-  const deleteCollection = useSimpanInStore((state) => state.deleteCollection);
   const updateCollection = useSimpanInStore((state) => state.updateCollection);
   const addCollection = useSimpanInStore((state) => state.addCollection);
   const addLink = useSimpanInStore((state) => state.addLink);
   const togglePin = useSimpanInStore((state) => state.togglePin);
-  const deleteLink = useSimpanInStore((state) => state.deleteLink);
+  const moveLinks = useSimpanInStore((state) => state.moveLinks);
+  const markLinksReviewed = useSimpanInStore((state) => state.markLinksReviewed);
+  const addTagToLinks = useSimpanInStore((state) => state.addTagToLinks);
+  const removeTagFromLinks = useSimpanInStore(
+    (state) => state.removeTagFromLinks
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState<"all" | "unreviewed" | "pinned" | "deadline">("all");
+  const [layoutMode, setLayoutMode] = useState<"grid" | "horizontal">("grid");
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showBatchMoveSheet, setShowBatchMoveSheet] = useState(false);
+  const [showBatchTagSheet, setShowBatchTagSheet] = useState(false);
+  const [showBatchDeleteConfirm, setShowBatchDeleteConfirm] = useState(false);
+
   const [showSaveSheet, setShowSaveSheet] = useState(false);
   const [showMenuSheet, setShowMenuSheet] = useState(false);
   const [showEditSheet, setShowEditSheet] = useState(false);
@@ -80,9 +107,20 @@ export default function CollectionScreen() {
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  // Sorting & filtering dropdown state
+  // Sorting dropdown state
   const [sortOption, setSortOption] = useState<SortOption>("newest");
   const listAnim = useRef(new Animated.Value(0)).current;
+  const selectionBarTransition = useModalTransition(selectionMode, {
+    enterType: "spring",
+    tension: 92,
+    friction: 9,
+    exitDurationMs: 170,
+  });
+
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  }, [id]);
 
   useEffect(() => {
     listAnim.setValue(0);
@@ -92,14 +130,10 @@ export default function CollectionScreen() {
       friction: 8,
       useNativeDriver: Platform.OS !== "web",
     }).start();
-  }, [id, filterType, sortOption, listAnim]);
+  }, [id, filterType, sortOption, layoutMode, listAnim]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [sortMenuPos, setSortMenuPos] = useState({ top: 0, right: 0 });
   const sortBtnRef = useRef<View>(null);
-
-  const [filterMenuVisible, setFilterMenuVisible] = useState(false);
-  const [filterMenuPos, setFilterMenuPos] = useState({ top: 0, right: 0 });
-  const filterBtnRef = useRef<View>(null);
 
   const openAnchoredMenu = (
     btnRef: React.RefObject<View | null>,
@@ -123,7 +157,6 @@ export default function CollectionScreen() {
   };
 
   const openSortMenu = () => openAnchoredMenu(sortBtnRef, setSortMenuPos, setSortMenuVisible);
-  const openFilterMenu = () => openAnchoredMenu(filterBtnRef, setFilterMenuPos, setFilterMenuVisible);
 
   // Folder Quick Action Modal for subcollections
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
@@ -149,11 +182,11 @@ export default function CollectionScreen() {
         await Sharing.shareAsync(item.url);
       } else {
         await Clipboard.setStringAsync(item.url);
-        Alert.alert("Tautan Disalin", "URL berhasil disalin ke clipboard.");
+        notifyLinkCopiedToast();
       }
     } catch {
       await Clipboard.setStringAsync(item.url);
-      Alert.alert("Tautan Disalin", "URL berhasil disalin ke clipboard.");
+      notifyLinkCopiedToast();
     }
   };
 
@@ -217,9 +250,79 @@ export default function CollectionScreen() {
     return result;
   }, [collectionItems, searchQuery, filterType, sortOption]);
 
+  const unreviewedCount = useMemo(
+    () => collectionItems.filter((it) => !it.isReviewed).length,
+    [collectionItems]
+  );
+  const pinnedCount = useMemo(
+    () => collectionItems.filter((it) => it.isPinned).length,
+    [collectionItems]
+  );
+  const deadlineCount = useMemo(
+    () => collectionItems.filter((it) => Boolean(it.deadline)).length,
+    [collectionItems]
+  );
+
+  const quickFilters = useMemo(
+    () => [
+      { id: "all" as const, label: "Semua", count: collectionItems.length },
+      { id: "unreviewed" as const, label: "Baru", count: unreviewedCount },
+      { id: "pinned" as const, label: "Disematkan", count: pinnedCount },
+      ...(deadlineCount > 0
+        ? [{ id: "deadline" as const, label: "Tenggat", count: deadlineCount }]
+        : []),
+    ],
+    [collectionItems.length, unreviewedCount, pinnedCount, deadlineCount]
+  );
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedItems = useMemo(
+    () => collectionItems.filter((it) => selectedIdSet.has(it.id)),
+    [collectionItems, selectedIdSet]
+  );
+  const commonSelectedTags = useMemo(() => {
+    if (selectedItems.length === 0) return [];
+    const firstTags = selectedItems[0].tags || [];
+    return firstTags.filter((tag) =>
+      selectedItems.every((it) => it.tags.includes(tag))
+    );
+  }, [selectedItems]);
+
+  useEffect(() => {
+    if (!selectionMode) return;
+    const validIds = new Set(collectionItems.map((it) => it.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((itemId) => validIds.has(itemId));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [collectionItems, selectionMode]);
+
+  const toggleSelectItem = (itemId: string) => {
+    Haptics.selectionAsync();
+    setSelectedIds((prev) =>
+      prev.includes(itemId)
+        ? prev.filter((entry) => entry !== itemId)
+        : [...prev, itemId]
+    );
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  };
+
+  const toggleSelectAllDisplayed = () => {
+    Haptics.selectionAsync();
+    const displayedIds = displayedItems.map((it) => it.id);
+    const allSelected =
+      displayedIds.length > 0 &&
+      displayedIds.every((itemId) => selectedIdSet.has(itemId));
+    setSelectedIds(allSelected ? [] : displayedIds);
+  };
+
   const handleDelete = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    deleteCollection(currentCollection.id);
+    performDeleteCollectionWithUndo(currentCollection);
     router.replace("/home");
   };
 
@@ -386,87 +489,144 @@ export default function CollectionScreen() {
           </View>
         )}
 
-        {/* Items Section Header with count, Filter dropdown, and Sort dropdown */}
+        {/* Quick Filter Chips & Items Section Header */}
         {collectionItems.length > 0 && (
-          <View style={styles.itemsSectionHead}>
-            <Text style={[styles.sectionLabel, { color: theme.textMuted, marginBottom: 0 }]}>
-              SIMPANAN ({displayedItems.length})
-            </Text>
+          <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickFilterScroll}
+              style={styles.quickFilterRow}
+            >
+              {quickFilters.map((chip) => {
+                const isActive = filterType === chip.id;
+                return (
+                  <TouchableOpacity
+                    key={chip.id}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setFilterType(chip.id);
+                    }}
+                    style={[
+                      styles.filterPill,
+                      {
+                        borderColor: isDark && !isActive ? "#4A4640" : "#000000",
+                        backgroundColor: isActive ? "#F7CB54" : theme.surface,
+                      },
+                      isActive && styles.filterPillShadow,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterPillText,
+                        { color: isActive ? "#000000" : theme.text },
+                      ]}
+                    >
+                      {chip.label} ({chip.count})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
-            <View style={styles.sortContainer}>
-              <TouchableOpacity
-                ref={filterBtnRef as any}
-                style={[
-                  styles.sortPill,
-                  styles.filterDropdownPill,
-                  {
-                    backgroundColor: filterType !== "all" ? "#F7CB54" : theme.surface,
-                    borderColor: filterType !== "all" ? "#000000" : isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                activeOpacity={0.8}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  openFilterMenu();
-                }}
-              >
-                <SlidersHorizontal
-                  size={12}
-                  color={filterType !== "all" ? "#000000" : theme.text}
-                  strokeWidth={2.5}
-                />
-                <Text
+            <View style={styles.itemsSectionHead}>
+              <Text style={[styles.sectionLabel, { color: theme.textMuted, marginBottom: 0 }]}>
+                SIMPANAN ({displayedItems.length})
+              </Text>
+
+              <View style={styles.sortContainer}>
+                <TouchableOpacity
                   style={[
-                    styles.sortPillText,
-                    { color: filterType !== "all" ? "#000000" : theme.text },
+                    styles.compactToolBtn,
+                    {
+                      backgroundColor: selectionMode ? "#F7CB54" : theme.surface,
+                      borderColor: selectionMode ? "#000000" : isDark ? "#4A4640" : "#000000",
+                    },
                   ]}
-                  numberOfLines={1}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    if (selectionMode) {
+                      exitSelectionMode();
+                    } else {
+                      setSelectionMode(true);
+                    }
+                  }}
+                  accessibilityLabel={selectionMode ? "Batal pilih banyak" : "Pilih banyak"}
                 >
-                  {filterType === "all"
-                    ? "Semua"
-                    : filterType === "unreviewed"
-                    ? "Belum Ditinjau"
-                    : filterType === "pinned"
-                    ? "Disematkan"
-                    : "Tenggat"}
-                </Text>
-                <ChevronDown
-                  size={13}
-                  color={filterType !== "all" ? "#000000" : theme.text}
-                  strokeWidth={2.5}
-                />
-              </TouchableOpacity>
+                  <CheckSquare
+                    size={13}
+                    color={selectionMode ? "#000000" : theme.text}
+                    strokeWidth={2.5}
+                  />
+                  <Text
+                    style={[
+                      styles.compactToolText,
+                      { color: selectionMode ? "#000000" : theme.text },
+                    ]}
+                  >
+                    {selectionMode ? "Batal" : "Pilih"}
+                  </Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                ref={sortBtnRef as any}
-                style={[
-                  styles.sortPill,
-                  styles.sortDropdownPill,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                activeOpacity={0.8}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  openSortMenu();
-                }}
-              >
-                <Text style={[styles.sortPillText, { color: theme.text }]} numberOfLines={1}>
-                  {sortOption === "newest"
-                    ? "Terbaru"
-                    : sortOption === "oldest"
-                    ? "Terlama"
-                    : "Nama A–Z"}
-                </Text>
-                <ChevronDown size={13} color={theme.text} strokeWidth={2.5} />
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.layoutToggleBtn,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: isDark ? "#4A4640" : "#000000",
+                    },
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setLayoutMode((prev) =>
+                      prev === "grid" ? "horizontal" : "grid"
+                    );
+                  }}
+                  accessibilityLabel={
+                    layoutMode === "grid" ? "Ubah ke tampilan daftar" : "Ubah ke tampilan grid"
+                  }
+                >
+                  {layoutMode === "grid" ? (
+                    <List size={14} color={theme.text} strokeWidth={2.5} />
+                  ) : (
+                    <LayoutGrid size={14} color={theme.text} strokeWidth={2.5} />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  ref={sortBtnRef as any}
+                  style={[
+                    styles.sortPill,
+                    styles.sortDropdownPill,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: isDark ? "#4A4640" : "#000000",
+                    },
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    openSortMenu();
+                  }}
+                >
+                  <Text style={[styles.sortPillText, { color: theme.text }]} numberOfLines={1}>
+                    {sortOption === "newest"
+                      ? "Terbaru"
+                      : sortOption === "oldest"
+                      ? "Terlama"
+                      : "Nama A–Z"}
+                  </Text>
+                  <ChevronDown size={13} color={theme.text} strokeWidth={2.5} />
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </>
         )}
 
-        {/* Empty State vs 2-Column Grid */}
+        {/* Empty State vs Grid / List */}
         {displayedItems.length === 0 ? (
           <CollectionEmptyState
             searchQuery={searchQuery}
@@ -475,24 +635,25 @@ export default function CollectionScreen() {
             onClearSearch={() => setSearchQuery("")}
             onResetFilter={() => setFilterType("all")}
             onOpenGuide={() => setShowGuideModal(true)}
+            onAddLink={() => setShowSaveSheet(true)}
           />
         ) : (
           <Animated.View
             style={[
-              styles.itemGrid,
+              layoutMode === "grid" ? styles.itemGrid : styles.itemList,
               {
                 opacity: listAnim,
                 transform: [
                   {
                     translateY: listAnim.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [16, 0],
+                      outputRange: [14, 0],
                     }),
                   },
                   {
                     scale: listAnim.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [0.97, 1],
+                      outputRange: [0.98, 1],
                     }),
                   },
                 ],
@@ -500,15 +661,31 @@ export default function CollectionScreen() {
             ]}
           >
             {displayedItems.map((item, index) => (
-              <View key={`${item.id}-${index}`} style={styles.gridHalf}>
+              <View
+                key={`${item.id}-${index}`}
+                style={
+                  layoutMode === "grid" ? styles.gridHalf : styles.singleItemWrap
+                }
+              >
                 <FigmaItemCard
                   item={item}
                   showCollection={false}
-                  onPress={() => router.push(`/link/${item.id}`)}
+                  layout={layoutMode}
+                  selectionMode={selectionMode}
+                  isSelected={selectedIdSet.has(item.id)}
+                  onPress={() => {
+                    if (selectionMode) {
+                      toggleSelectItem(item.id);
+                    } else {
+                      router.push(`/link/${item.id}`);
+                    }
+                  }}
                   onLongPress={(rect) => {
+                    if (selectionMode) return;
                     setItemActionTarget({
                       item,
                       rect,
+                      layout: layoutMode,
                     });
                   }}
                 />
@@ -519,18 +696,169 @@ export default function CollectionScreen() {
       </ScrollView>
       </ScreenEntrance>
 
-      {/* Floating Action Button (FAB) */}
-      <TouchableOpacity
-        style={styles.fabBtn}
-        activeOpacity={0.85}
-        onPress={() => {
-          Haptics.selectionAsync();
-          setShowSaveSheet(true);
-        }}
-        accessibilityLabel="Tambah Simpanan ke Koleksi Ini"
-      >
-        <Plus size={28} color="#000000" strokeWidth={3} />
-      </TouchableOpacity>
+      {/* Multi-Select Floating Batch Bar OR Add FAB */}
+      {selectionBarTransition.isRendered ? (
+        <Animated.View
+          pointerEvents={selectionMode ? "auto" : "none"}
+          style={[
+            styles.multiSelectBarWrap,
+            {
+              paddingBottom: Math.max(insets.bottom, 14),
+              opacity: selectionBarTransition.progress,
+              transform: [
+                {
+                  translateY: selectionBarTransition.progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [120, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.multiSelectCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: isDark ? "#4A4640" : "#000000",
+              },
+            ]}
+          >
+            <View style={styles.multiSelectTopRow}>
+              <Text style={[styles.multiSelectCountText, { color: theme.text }]}>
+                {selectedIds.length} dipilih
+              </Text>
+              <View style={styles.multiSelectTopBtns}>
+                <TouchableOpacity
+                  onPress={toggleSelectAllDisplayed}
+                  style={[
+                    styles.selectAllChip,
+                    {
+                      backgroundColor: theme.cardSecondary,
+                      borderColor: isDark ? "#4A4640" : "#000000",
+                    },
+                  ]}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.selectAllChipText, { color: theme.text }]}>
+                    {displayedItems.length > 0 &&
+                    displayedItems.every((it) => selectedIdSet.has(it.id))
+                      ? "Kosongkan"
+                      : "Pilih Semua"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={exitSelectionMode}
+                  style={[
+                    styles.exitSelectBtn,
+                    {
+                      backgroundColor: theme.cardSecondary,
+                      borderColor: isDark ? "#4A4640" : "#000000",
+                    },
+                  ]}
+                  accessibilityLabel="Keluar mode pilih"
+                >
+                  <X size={15} color={theme.text} strokeWidth={2.5} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.multiSelectActionsRow}>
+              <TouchableOpacity
+                disabled={selectedIds.length === 0}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setShowBatchMoveSheet(true);
+                }}
+                style={[
+                  styles.batchActionBtn,
+                  {
+                    backgroundColor: "#8FC9FF",
+                    opacity: selectedIds.length === 0 ? 0.45 : 1,
+                  },
+                ]}
+              >
+                <FolderInput size={14} color="#000000" strokeWidth={2.5} />
+                <Text style={styles.batchActionText}>Pindah</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={selectedIds.length === 0}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setShowBatchTagSheet(true);
+                }}
+                style={[
+                  styles.batchActionBtn,
+                  {
+                    backgroundColor: "#D0B7FF",
+                    opacity: selectedIds.length === 0 ? 0.45 : 1,
+                  },
+                ]}
+              >
+                <Tag size={14} color="#000000" strokeWidth={2.5} />
+                <Text style={styles.batchActionText}>Tag</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={selectedIds.length === 0}
+                onPress={() => {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  const count = selectedIds.length;
+                  markLinksReviewed(selectedIds);
+                  exitSelectionMode();
+                  showNeoToast({
+                    message: `${count} tautan ditandai ditinjau`,
+                    tone: "success",
+                    durationMs: 2400,
+                  });
+                }}
+                style={[
+                  styles.batchActionBtn,
+                  {
+                    backgroundColor: "#A6E3D1",
+                    opacity: selectedIds.length === 0 ? 0.45 : 1,
+                  },
+                ]}
+              >
+                <CheckCheck size={14} color="#000000" strokeWidth={2.5} />
+                <Text style={styles.batchActionText}>Tinjau</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={selectedIds.length === 0}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setShowBatchDeleteConfirm(true);
+                }}
+                style={[
+                  styles.batchActionBtn,
+                  {
+                    backgroundColor: "#FF8C79",
+                    opacity: selectedIds.length === 0 ? 0.45 : 1,
+                  },
+                ]}
+              >
+                <Trash2 size={14} color="#000000" strokeWidth={2.5} />
+                <Text style={styles.batchActionText}>Hapus</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Animated.View>
+      ) : (
+        <TouchableOpacity
+          style={styles.fabBtn}
+          activeOpacity={0.85}
+          onPress={() => {
+            Haptics.selectionAsync();
+            setShowSaveSheet(true);
+          }}
+          accessibilityLabel="Tambah Simpanan ke Koleksi Ini"
+        >
+          <Plus size={28} color="#000000" strokeWidth={3} />
+        </TouchableOpacity>
+      )}
 
       {/* Collection Options Menu Bottom Sheet */}
       <CollectionMenuSheet
@@ -538,10 +866,12 @@ export default function CollectionScreen() {
         collectionName={currentCollection.name}
         isSubcollection={isSubcollection}
         isSystem={currentCollection.isSystem}
+        canSelectMultiple={collectionItems.length > 0}
         isDark={isDark}
         onClose={() => setShowMenuSheet(false)}
         onAddLink={() => setShowSaveSheet(true)}
         onAddSubcollection={() => setShowSubSheet(true)}
+        onStartMultiSelect={() => setSelectionMode(true)}
         onEdit={() => setShowEditSheet(true)}
         onShare={() => setShowShareSheet(true)}
         onDelete={() => setShowDeleteConfirm(true)}
@@ -554,8 +884,11 @@ export default function CollectionScreen() {
         defaultCollectionId={currentCollection.id}
         onClose={() => setShowSaveSheet(false)}
         onSave={(data) => {
-          addLink({ ...data, collectionId: currentCollection.id });
+          const saved = addLink({ ...data, collectionId: currentCollection.id });
           setShowSaveSheet(false);
+          notifyLinkSavedToast(currentCollection.name, () =>
+            router.push(`/link/${saved.id}`)
+          );
         }}
         onRequestCreateCollection={() => {
           setShowSaveSheet(false);
@@ -675,7 +1008,7 @@ export default function CollectionScreen() {
         isDestructive
         onConfirm={() => {
           if (targetDeletingCol) {
-            deleteCollection(targetDeletingCol.id);
+            performDeleteCollectionWithUndo(targetDeletingCol);
             setTargetDeletingCol(null);
           }
         }}
@@ -688,7 +1021,10 @@ export default function CollectionScreen() {
         target={itemActionTarget}
         onClose={() => setItemActionTarget(null)}
         onOpenLink={handleOpenLink}
-        onTogglePin={(it) => togglePin(it.id)}
+        onTogglePin={(it) => {
+          togglePin(it.id);
+          notifyTogglePinToast(it.isPinned);
+        }}
         onShare={handleShareItem}
         onDelete={(it) => setDeletingItem(it)}
         onOpenDetail={(it) => router.push(`/link/${it.id}`)}
@@ -700,7 +1036,7 @@ export default function CollectionScreen() {
         title={`Hapus Simpanan?`}
         message={
           deletingItem
-            ? `Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`
+            ? `Hapus "${deletingItem.title}"? Kamu bisa membatalkannya lewat tombol Urungkan.`
             : ""
         }
         confirmText="Ya, Hapus"
@@ -708,7 +1044,7 @@ export default function CollectionScreen() {
         isDestructive
         onConfirm={() => {
           if (deletingItem) {
-            deleteLink(deletingItem.id);
+            performDeleteLinkWithUndo(deletingItem);
             setDeletingItem(null);
           }
         }}
@@ -745,44 +1081,65 @@ export default function CollectionScreen() {
         ]}
       />
 
-      {/* Filter Menu Modal Dropdown */}
-      <NeoDropdownMenuModal
-        visible={filterMenuVisible}
-        title="FILTER SIMPANAN"
-        selectedValue={filterType}
-        position={filterMenuPos}
-        onSelect={setFilterType}
-        onClose={() => setFilterMenuVisible(false)}
-        options={[
-          {
-            id: "all",
-            label: "Semua",
-            desc: `Semua simpanan (${collectionItems.length})`,
-            icon: <Layers size={15} color="#000000" />,
-          },
-          {
-            id: "unreviewed",
-            label: "Belum Ditinjau",
-            desc: `Perlu ditinjau (${collectionItems.filter((i) => !i.isReviewed).length})`,
-            icon: <CheckCircle2 size={15} color="#000000" />,
-          },
-          {
-            id: "pinned",
-            label: "Disematkan",
-            desc: `Item favorit (${collectionItems.filter((i) => i.isPinned).length})`,
-            icon: <Pin size={15} color="#000000" />,
-          },
-          ...(collectionItems.some((i) => i.deadline)
-            ? [
-                {
-                  id: "deadline" as const,
-                  label: "Tenggat",
-                  desc: `Ada pengingat (${collectionItems.filter((i) => i.deadline).length})`,
-                  icon: <Clock size={15} color="#000000" />,
-                },
-              ]
-            : []),
-        ]}
+      {/* Batch Move Collection Sheet */}
+      <MoveCollectionSheet
+        visible={showBatchMoveSheet}
+        collections={collections}
+        currentCollectionId={currentCollection.id}
+        onClose={() => setShowBatchMoveSheet(false)}
+        onMove={(targetColId) => {
+          const movedCount = selectedIds.length;
+          moveLinks(selectedIds, targetColId);
+          setShowBatchMoveSheet(false);
+          exitSelectionMode();
+          const colName = collections.find((c) => c.id === targetColId)?.name;
+          showNeoToast({
+            message: colName
+              ? `${movedCount} tautan dipindah ke ${colName}`
+              : `${movedCount} tautan dipindahkan`,
+            tone: "success",
+            durationMs: 2600,
+          });
+        }}
+      />
+
+      {/* Batch Tag Manager Sheet */}
+      <TagManagerSheet
+        visible={showBatchTagSheet}
+        tags={commonSelectedTags}
+        onClose={() => setShowBatchTagSheet(false)}
+        onAddTag={(tag) => {
+          addTagToLinks(selectedIds, tag);
+          showNeoToast({
+            message: `Tag #${tag} ditambahkan ke ${selectedIds.length} tautan`,
+            tone: "success",
+            durationMs: 2200,
+          });
+        }}
+        onRemoveTag={(tag) => {
+          removeTagFromLinks(selectedIds, tag);
+          showNeoToast({
+            message: `Tag #${tag} dilepas dari ${selectedIds.length} tautan`,
+            tone: "info",
+            durationMs: 2200,
+          });
+        }}
+      />
+
+      {/* Batch Delete Confirmation Modal */}
+      <NeoConfirmModal
+        visible={showBatchDeleteConfirm}
+        title={`Hapus ${selectedIds.length} Simpanan?`}
+        message={`Hapus ${selectedItems.length} tautan terpilih dari koleksi ini? Kamu bisa membatalkannya lewat tombol Urungkan.`}
+        confirmText="Ya, Hapus Semua"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={() => {
+          performDeleteLinksWithUndo(selectedItems);
+          setShowBatchDeleteConfirm(false);
+          exitSelectionMode();
+        }}
+        onCancel={() => setShowBatchDeleteConfirm(false)}
       />
     </SafeAreaView>
   );
@@ -1020,9 +1377,136 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "space-between",
   },
+  itemList: {
+    flexDirection: "column",
+  },
   gridHalf: {
     width: "47.5%",
     marginBottom: 18,
+  },
+  quickFilterRow: {
+    marginBottom: 14,
+  },
+  quickFilterScroll: {
+    gap: 8,
+    paddingRight: 4,
+  },
+  filterPillShadow: {
+    shadowColor: "#000000",
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  compactToolBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 2,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    shadowColor: "#000000",
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  compactToolText: {
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  layoutToggleBtn: {
+    width: 32,
+    height: 30,
+    borderWidth: 2,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#000000",
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  multiSelectBarWrap: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 0,
+    zIndex: 98,
+    alignItems: "center",
+  },
+  multiSelectCard: {
+    width: "100%",
+    maxWidth: 480,
+    borderWidth: 2,
+    borderRadius: 16,
+    padding: 12,
+    gap: 10,
+    shadowColor: "#000000",
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 8,
+  },
+  multiSelectTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  multiSelectCountText: {
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  multiSelectTopBtns: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  selectAllChip: {
+    borderWidth: 1.5,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  selectAllChipText: {
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  exitSelectBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  multiSelectActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  batchActionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    borderWidth: 2,
+    borderColor: "#000000",
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    shadowColor: "#000000",
+    shadowOffset: { width: 1.5, height: 1.5 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  batchActionText: {
+    fontSize: 11,
+    fontWeight: "900",
+    color: "#000000",
   },
   fabBtn: {
     position: "absolute",
@@ -1073,11 +1557,8 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 2,
   },
-  filterDropdownPill: {
-    width: 144,
-  },
   sortDropdownPill: {
-    width: 108,
+    width: 100,
   },
   sortPillText: {
     fontSize: 11,
