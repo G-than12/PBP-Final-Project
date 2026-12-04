@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   ScrollView,
   StyleSheet,
   Platform,
+  Animated,
+  Easing,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -30,6 +32,12 @@ import { NeoConfirmModal } from "../src/components/ui/NeoConfirmModal";
 import { Collection, SavedItem } from "../src/types/models";
 import { resolveItemPlatform } from "../src/utils/metadataParser";
 import { safeBack } from "../src/utils/navigation";
+import {
+  notifyLinkCopiedToast,
+  notifyTogglePinToast,
+  performDeleteCollectionWithUndo,
+  performDeleteLinkWithUndo,
+} from "../src/utils/feedbackActions";
 
 type TabType = "Ringkasan" | "Koleksi" | "Simpanan" | "Disematkan" | "Tag";
 type CategoryTab = "Koleksi" | "Simpanan" | "Disematkan" | "Tag";
@@ -45,14 +53,70 @@ export default function SearchScreen() {
   const items = useSimpanInStore((state) => state.items);
   const collections = useSimpanInStore((state) => state.collections);
   const updateCollection = useSimpanInStore((state) => state.updateCollection);
-  const deleteCollection = useSimpanInStore((state) => state.deleteCollection);
   const togglePin = useSimpanInStore((state) => state.togglePin);
-  const deleteLink = useSimpanInStore((state) => state.deleteLink);
 
   const [query, setQuery] = useState("");
   const [activeTab, setActiveTab] = useState<TabType>("Ringkasan");
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const [statsGridWidth, setStatsGridWidth] = useState(0);
+
+  const indicatorX = useRef(new Animated.Value(0)).current;
+  const indicatorOpacity = useRef(new Animated.Value(0)).current;
+  const tabContentAnim = useRef(new Animated.Value(1)).current;
+  const prevTabRef = useRef<TabType>("Ringkasan");
+  const useNative = Platform.OS !== "web";
+
+  useEffect(() => {
+    if (statsGridWidth <= 0) return;
+
+    const colWidth = statsGridWidth / 4;
+    if (activeTab === "Ringkasan") {
+      Animated.timing(indicatorOpacity, {
+        toValue: 0,
+        duration: 150,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: useNative,
+      }).start();
+    } else {
+      const idx = CATEGORY_TABS.indexOf(activeTab);
+      const targetX = idx * colWidth + 3;
+      if (prevTabRef.current === "Ringkasan") {
+        indicatorX.setValue(targetX);
+        Animated.spring(indicatorOpacity, {
+          toValue: 1,
+          tension: 95,
+          friction: 9,
+          useNativeDriver: useNative,
+        }).start();
+      } else {
+        Animated.parallel([
+          Animated.spring(indicatorX, {
+            toValue: targetX,
+            tension: 92,
+            friction: 10,
+            useNativeDriver: useNative,
+          }),
+          Animated.timing(indicatorOpacity, {
+            toValue: 1,
+            duration: 120,
+            useNativeDriver: useNative,
+          }),
+        ]).start();
+      }
+    }
+    prevTabRef.current = activeTab;
+  }, [activeTab, statsGridWidth, indicatorX, indicatorOpacity, useNative]);
+
+  useEffect(() => {
+    tabContentAnim.setValue(0);
+    Animated.timing(tabContentAnim, {
+      toValue: 1,
+      duration: 210,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: useNative,
+    }).start();
+  }, [activeTab, selectedTagFilter, tabContentAnim, useNative]);
 
   // Folder Quick Action Modal states on folder long-press
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
@@ -78,11 +142,11 @@ export default function SearchScreen() {
         await Sharing.shareAsync(item.url);
       } else {
         await Clipboard.setStringAsync(item.url);
-        Alert.alert("Tautan Disalin", "URL berhasil disalin ke clipboard.");
+        notifyLinkCopiedToast();
       }
     } catch {
       await Clipboard.setStringAsync(item.url);
-      Alert.alert("Tautan Disalin", "URL berhasil disalin ke clipboard.");
+      notifyLinkCopiedToast();
     }
   };
 
@@ -218,8 +282,25 @@ export default function SearchScreen() {
             </Text>
           </View>
 
-          {/* 4 Stat Columns (Zero-Layout-Shift Quarter Grid) */}
-          <View style={styles.statsGridRow}>
+          {/* 4 Stat Columns (Zero-Layout-Shift Quarter Grid + Sliding Indicator) */}
+          <View
+            style={styles.statsGridRow}
+            onLayout={(e) => setStatsGridWidth(e.nativeEvent.layout.width)}
+          >
+            {statsGridWidth > 0 ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.activeTabSlider,
+                  {
+                    width: Math.max(0, statsGridWidth / 4 - 6),
+                    opacity: indicatorOpacity,
+                    transform: [{ translateX: indicatorX }],
+                  },
+                ]}
+              />
+            ) : null}
+
             {statTabs.map((tab, index) => {
               const TabIcon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -232,7 +313,7 @@ export default function SearchScreen() {
                   <TouchableOpacity
                     style={[
                       styles.statCol,
-                      isActive && styles.statColActive,
+                      statsGridWidth === 0 && isActive && styles.statColActive,
                     ]}
                     onPress={() => handleTabPress(tab.id)}
                     activeOpacity={0.75}
@@ -274,7 +355,19 @@ export default function SearchScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {/* Tab Content */}
-        <View>
+        <Animated.View
+          style={{
+            opacity: tabContentAnim,
+            transform: [
+              {
+                translateY: tabContentAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [12, 0],
+                }),
+              },
+            ],
+          }}
+        >
         {activeTab === "Ringkasan" && (
           <View>
             {/* Baru Disimpan section */}
@@ -681,7 +774,7 @@ export default function SearchScreen() {
             )}
           </View>
         )}
-        </View>
+        </Animated.View>
       </ScrollView>
 
       {/* Folder Quick Action Modal on Long Press */}
@@ -735,7 +828,7 @@ export default function SearchScreen() {
         isDestructive
         onConfirm={() => {
           if (targetDeletingCol) {
-            deleteCollection(targetDeletingCol.id);
+            performDeleteCollectionWithUndo(targetDeletingCol);
             setTargetDeletingCol(null);
           }
         }}
@@ -748,7 +841,10 @@ export default function SearchScreen() {
         target={itemActionTarget}
         onClose={() => setItemActionTarget(null)}
         onOpenLink={handleOpenLink}
-        onTogglePin={(it) => togglePin(it.id)}
+        onTogglePin={(it) => {
+          togglePin(it.id);
+          notifyTogglePinToast(it.isPinned);
+        }}
         onShare={handleShareItem}
         onDelete={(it) => setDeletingItem(it)}
         onOpenDetail={(it) => router.push(`/link/${it.id}`)}
@@ -760,7 +856,7 @@ export default function SearchScreen() {
         title={`Hapus Simpanan?`}
         message={
           deletingItem
-            ? `Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`
+            ? `Hapus "${deletingItem.title}"? Kamu bisa membatalkannya lewat tombol Urungkan.`
             : ""
         }
         confirmText="Ya, Hapus"
@@ -768,7 +864,7 @@ export default function SearchScreen() {
         isDestructive
         onConfirm={() => {
           if (deletingItem) {
-            deleteLink(deletingItem.id);
+            performDeleteLinkWithUndo(deletingItem);
             setDeletingItem(null);
           }
         }}
@@ -893,6 +989,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "stretch",
     width: "100%",
+    position: "relative",
+  },
+  activeTabSlider: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    height: 84,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: "#000000",
+    shadowColor: "#000000",
+    shadowOffset: { width: 1.5, height: 1.5 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    zIndex: 1,
   },
   statColWrapper: {
     width: "25%",
@@ -902,6 +1014,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
     alignItems: "center",
     justifyContent: "center",
+    zIndex: 2,
   },
   statCol: {
     width: "100%",

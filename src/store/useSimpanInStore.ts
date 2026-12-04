@@ -118,6 +118,11 @@ interface SimpanInStoreState {
   }) => Collection;
   updateCollection: (id: string, updates: Partial<Collection>) => void;
   deleteCollection: (id: string) => void;
+  restoreDeletedCollection: (snapshot: {
+    collection: Collection;
+    reparentedChildIds: string[];
+    movedItemIds: string[];
+  }) => void;
 
   // Saved Links (UNLIMITED)
   findDuplicateLink: (url: string) => SavedItem | null;
@@ -140,14 +145,20 @@ interface SimpanInStoreState {
   }) => SavedItem;
   updateLink: (id: string, updates: Partial<SavedItem>) => void;
   deleteLink: (id: string) => void;
+  restoreDeletedLink: (snapshot: SavedItem) => void;
   togglePin: (id: string) => void;
   toggleReviewed: (id: string) => void;
   moveLink: (id: string, targetCollectionId: string) => void;
+  moveLinks: (ids: string[], targetCollectionId: string) => void;
   addTag: (id: string, tag: string) => void;
   removeTag: (id: string, tag: string) => void;
+  addTagToLinks: (ids: string[], tag: string) => void;
+  removeTagFromLinks: (ids: string[], tag: string) => void;
 
   // Bulk & Maintenance
   markLinksReviewed: (ids: string[]) => void;
+  deleteLinks: (ids: string[]) => void;
+  restoreDeletedLinks: (snapshots: SavedItem[]) => void;
   resetToCleanDatabase: () => void;
   loadSampleDemoData: () => void;
   importDatabase: (data: {
@@ -433,6 +444,75 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
           });
         },
 
+        restoreDeletedCollection: ({
+          collection,
+          reparentedChildIds,
+          movedItemIds,
+        }) => {
+          set((state) => {
+            const now = Date.now();
+            if (state.collections.some((c) => c.id === collection.id)) {
+              return {};
+            }
+
+            const restoredCol: Collection = {
+              ...collection,
+              updatedAt: now,
+              deletedAt: null,
+            };
+            const reparentSet = new Set(reparentedChildIds);
+            const movedItemSet = new Set(movedItemIds);
+            const touchedColIds = [restoredCol.id];
+
+            const nextCols = sanitizeCollectionHierarchy([
+              ...state.collections.map((c) => {
+                if (reparentSet.has(c.id)) {
+                  touchedColIds.push(c.id);
+                  return { ...c, parentId: restoredCol.id, updatedAt: now };
+                }
+                return c;
+              }),
+              restoredCol,
+            ]);
+
+            const touchedItemIds: string[] = [];
+            const nextItems = state.items.map((it) => {
+              if (movedItemSet.has(it.id)) {
+                touchedItemIds.push(it.id);
+                return { ...it, collectionId: restoredCol.id, updatedAt: now };
+              }
+              return it;
+            });
+
+            const nextQueue = state.settings.cloudSyncEnabled
+              ? enqueueSyncMutations(state.pendingSyncQueue, [
+                  ...touchedColIds.map((colId) => ({
+                    entityType: "collection" as const,
+                    entityId: colId,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                  ...touchedItemIds.map((itemId) => ({
+                    entityType: "item" as const,
+                    entityId: itemId,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  })),
+                ])
+              : state.pendingSyncQueue;
+
+            return {
+              collections: nextCols,
+              items: nextItems,
+              deletedCollections: removeTombstone(
+                state.deletedCollections,
+                restoredCol.id
+              ),
+              pendingSyncQueue: nextQueue,
+            };
+          });
+        },
+
         findDuplicateLink: (url) => findDuplicateItemByUrl(get().items, url),
 
         addLink: ({
@@ -534,32 +614,124 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
         },
 
         deleteLink: (id) => {
-          const target = get().items.find((i) => i.id === id);
-          if (target?.reminderNotificationId) {
-            cancelDeadlineNotification(target.reminderNotificationId);
+          get().deleteLinks([id]);
+        },
+
+        restoreDeletedLink: (snapshot) => {
+          get().restoreDeletedLinks([snapshot]);
+        },
+
+        deleteLinks: (ids) => {
+          if (ids.length === 0) return;
+          const idSet = new Set(ids);
+          const allItems = get().items;
+          const removedTargets = allItems.filter((i) => idSet.has(i.id));
+          if (removedTargets.length === 0) return;
+
+          for (const target of removedTargets) {
+            if (target.reminderNotificationId) {
+              cancelDeadlineNotification(target.reminderNotificationId);
+            }
           }
-          const shouldDeleteThumbFile =
-            Boolean(target?.image) &&
-            !get().items.some(
-              (other) => other.id !== id && other.image === target?.image
-            );
+
+          const remainingItems = allItems.filter((i) => !idSet.has(i.id));
+          const remainingImages = new Set(
+            remainingItems.map((i) => i.image).filter(Boolean)
+          );
+          const orphanedImages = Array.from(
+            new Set(
+              removedTargets
+                .map((t) => t.image)
+                .filter((img): img is string => Boolean(img) && !remainingImages.has(img))
+            )
+          );
+
           set((state) => {
             const now = Date.now();
-            return {
-              items: state.items.filter((i) => i.id !== id),
-              deletedItems: recordTombstone(state.deletedItems, id, now),
-              pendingSyncQueue: state.settings.cloudSyncEnabled
-                ? enqueueSyncMutation(state.pendingSyncQueue, {
-                    entityType: "item",
-                    entityId: id,
-                    operation: "delete",
+            let nextDeleted = state.deletedItems;
+            for (const target of removedTargets) {
+              nextDeleted = recordTombstone(nextDeleted, target.id, now);
+            }
+
+            const nextQueue = state.settings.cloudSyncEnabled
+              ? enqueueSyncMutations(
+                  state.pendingSyncQueue,
+                  removedTargets.map((target) => ({
+                    entityType: "item" as const,
+                    entityId: target.id,
+                    operation: "delete" as const,
                     timestamp: now,
-                  })
-                : state.pendingSyncQueue,
+                  }))
+                )
+              : state.pendingSyncQueue;
+
+            return {
+              items: state.items.filter((i) => !idSet.has(i.id)),
+              deletedItems: nextDeleted,
+              pendingSyncQueue: nextQueue,
             };
           });
-          if (shouldDeleteThumbFile && target?.image) {
-            deleteCachedThumbnail(target.image).catch(() => {});
+
+          for (const img of orphanedImages) {
+            deleteCachedThumbnail(img).catch(() => {});
+          }
+        },
+
+        restoreDeletedLinks: (snapshots) => {
+          if (snapshots.length === 0) return;
+          const restoredImages: string[] = [];
+
+          set((state) => {
+            const now = Date.now();
+            const existingIds = new Set(state.items.map((i) => i.id));
+            const validColIds = new Set(state.collections.map((c) => c.id));
+            const nextRestored: SavedItem[] = [];
+            let nextDeleted = state.deletedItems;
+
+            for (const snapshot of snapshots) {
+              if (existingIds.has(snapshot.id)) continue;
+              existingIds.add(snapshot.id);
+              const restored: SavedItem = {
+                ...snapshot,
+                collectionId: validColIds.has(snapshot.collectionId)
+                  ? snapshot.collectionId
+                  : SYSTEM_COLLECTION.id,
+                reminderNotificationId: null,
+                updatedAt: now,
+                deletedAt: null,
+              };
+              nextRestored.push(restored);
+              nextDeleted = removeTombstone(nextDeleted, restored.id);
+              if (restored.image) {
+                restoredImages.push(restored.image);
+              }
+            }
+
+            if (nextRestored.length === 0) return {};
+
+            const nextQueue = state.settings.cloudSyncEnabled
+              ? enqueueSyncMutations(
+                  state.pendingSyncQueue,
+                  nextRestored.map((it) => ({
+                    entityType: "item" as const,
+                    entityId: it.id,
+                    operation: "upsert" as const,
+                    timestamp: now,
+                  }))
+                )
+              : state.pendingSyncQueue;
+
+            return {
+              items: [...nextRestored, ...state.items].sort(
+                (a, b) => b.createdAt - a.createdAt
+              ),
+              deletedItems: nextDeleted,
+              pendingSyncQueue: nextQueue,
+            };
+          });
+
+          for (const img of restoredImages) {
+            cacheThumbnailLocally(img).catch(() => {});
           }
         },
 
@@ -588,37 +760,56 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
         },
 
         moveLink: (id, targetCollectionId) => {
+          get().moveLinks([id], targetCollectionId);
+        },
+
+        moveLinks: (ids, targetCollectionId) => {
+          if (ids.length === 0) return;
+          const idSet = new Set(ids);
           updateItemsWithSync((items, now) => {
-            let found = false;
+            const touchedIds: string[] = [];
             const next = items.map((i) => {
-              if (i.id !== id) return i;
-              found = true;
+              if (!idSet.has(i.id) || i.collectionId === targetCollectionId) {
+                return i;
+              }
+              touchedIds.push(i.id);
               return { ...i, collectionId: targetCollectionId, updatedAt: now };
             });
-            return { items: next, touchedIds: found ? [id] : [] };
+            return { items: next, touchedIds };
           });
         },
 
         addTag: (id, rawTag) => {
-          const clean = rawTag.trim().toLowerCase().replace(/^#/, "");
-          if (!clean) return;
+          get().addTagToLinks([id], rawTag);
+        },
+
+        removeTag: (id, tagToRemove) => {
+          get().removeTagFromLinks([id], tagToRemove);
+        },
+
+        addTagToLinks: (ids, rawTag) => {
+          const clean = rawTag.trim().toLowerCase().replace(/^#+/, "");
+          if (!clean || ids.length === 0) return;
+          const idSet = new Set(ids);
           updateItemsWithSync((items, now) => {
             const touchedIds: string[] = [];
             const next = items.map((i) => {
-              if (i.id !== id || i.tags.includes(clean)) return i;
-              touchedIds.push(id);
+              if (!idSet.has(i.id) || i.tags.includes(clean)) return i;
+              touchedIds.push(i.id);
               return { ...i, tags: [...i.tags, clean], updatedAt: now };
             });
             return { items: next, touchedIds };
           });
         },
 
-        removeTag: (id, tagToRemove) => {
+        removeTagFromLinks: (ids, tagToRemove) => {
+          if (!tagToRemove || ids.length === 0) return;
+          const idSet = new Set(ids);
           updateItemsWithSync((items, now) => {
             const touchedIds: string[] = [];
             const next = items.map((i) => {
-              if (i.id !== id || !i.tags.includes(tagToRemove)) return i;
-              touchedIds.push(id);
+              if (!idSet.has(i.id) || !i.tags.includes(tagToRemove)) return i;
+              touchedIds.push(i.id);
               return {
                 ...i,
                 tags: i.tags.filter((t) => t !== tagToRemove),

@@ -49,6 +49,11 @@ import {
   cancelDeadlineNotification,
 } from "../../src/utils/notificationManager";
 import { safeBack } from "../../src/utils/navigation";
+import { showNeoToast } from "../../src/store/useToastStore";
+import {
+  notifyLinkCopiedToast,
+  performDeleteLinkWithUndo,
+} from "../../src/utils/feedbackActions";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -66,7 +71,6 @@ export default function LinkDetailScreen() {
   const collections = useSimpanInStore((state) => state.collections);
   const items = useSimpanInStore((state) => state.items);
   const updateLink = useSimpanInStore((state) => state.updateLink);
-  const deleteLink = useSimpanInStore((state) => state.deleteLink);
   const togglePin = useSimpanInStore((state) => state.togglePin);
   const moveLink = useSimpanInStore((state) => state.moveLink);
   const addTag = useSimpanInStore((state) => state.addTag);
@@ -241,17 +245,17 @@ export default function LinkDetailScreen() {
         });
       } else {
         await Clipboard.setStringAsync(currentItem.url);
-        Alert.alert("Tautan Disalin", "Tautan telah disalin ke papan klip.");
+        notifyLinkCopiedToast();
       }
     } catch {
       await Clipboard.setStringAsync(currentItem.url);
-      Alert.alert("Tautan Disalin", "Tautan telah disalin ke papan klip.");
+      notifyLinkCopiedToast();
     }
   };
 
   const handleDelete = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    deleteLink(currentItem.id);
+    performDeleteLinkWithUndo(currentItem);
     safeBack(router, "/home");
   };
 
@@ -644,6 +648,12 @@ export default function LinkDetailScreen() {
           moveLink(currentItem.id, newColId);
           setShowMoveSheet(false);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          const colName = collections.find((c) => c.id === newColId)?.name;
+          showNeoToast({
+            message: colName ? `Dipindah ke ${colName}` : "Koleksi diperbarui",
+            tone: "success",
+            durationMs: 2400,
+          });
         }}
       />
 

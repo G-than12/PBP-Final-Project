@@ -7,6 +7,7 @@ import { View, StyleSheet, Platform } from "react-native";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { useCloudSyncLifecycle } from "../src/services/cloudSyncCoordinator";
+import { NeoToast } from "../src/components/ui/NeoToast";
 
 export default function RootLayout() {
   useCloudSyncLifecycle();
@@ -80,6 +81,7 @@ export default function RootLayout() {
             <Stack.Screen name="settings/backup" options={{ animation: "slide_from_right", animationDuration: 260 }} />
             <Stack.Screen name="settings/guide" options={{ animation: "slide_from_right", animationDuration: 260 }} />
           </Stack>
+          <NeoToast />
         </View>
       </SafeAreaProvider>
     </GestureHandlerRootView>

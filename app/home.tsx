@@ -48,6 +48,13 @@ import { SaveLinkSheet } from "../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../src/components/sheets/CollectionFormSheet";
 import { ShareCollectionSheet } from "../src/components/sheets/ShareCollectionSheet";
 import { useIncomingShare } from "../src/hooks/useIncomingShare";
+import {
+  notifyLinkCopiedToast,
+  notifyLinkSavedToast,
+  notifyTogglePinToast,
+  performDeleteCollectionWithUndo,
+  performDeleteLinkWithUndo,
+} from "../src/utils/feedbackActions";
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -82,9 +89,7 @@ export default function HomeScreen() {
   const addLink = useSimpanInStore((state) => state.addLink);
   const addCollection = useSimpanInStore((state) => state.addCollection);
   const updateCollection = useSimpanInStore((state) => state.updateCollection);
-  const deleteCollection = useSimpanInStore((state) => state.deleteCollection);
   const togglePin = useSimpanInStore((state) => state.togglePin);
-  const deleteLink = useSimpanInStore((state) => state.deleteLink);
 
   const [quickUrl, setQuickUrl] = useState("");
 
@@ -153,11 +158,11 @@ export default function HomeScreen() {
         await Sharing.shareAsync(item.url);
       } else {
         await Clipboard.setStringAsync(item.url);
-        Alert.alert("Tautan Disalin", "URL berhasil disalin ke clipboard.");
+        notifyLinkCopiedToast();
       }
     } catch {
       await Clipboard.setStringAsync(item.url);
-      Alert.alert("Tautan Disalin", "URL berhasil disalin ke clipboard.");
+      notifyLinkCopiedToast();
     }
   };
 
@@ -536,12 +541,15 @@ export default function HomeScreen() {
         }}
         onSave={(data) => {
           const shouldReturnToPreviousApp = isIncomingShare;
-          addLink(data);
+          const saved = addLink(data);
           setShowSaveSheet(false);
           markUrlProcessed(data.url);
           setSaveInitialUrl("");
           setDefaultColIdForSave(undefined);
           setIsIncomingShare(false);
+
+          const colName = collections.find((c) => c.id === saved.collectionId)?.name;
+          notifyLinkSavedToast(colName, () => router.push(`/link/${saved.id}`));
 
           if (shouldReturnToPreviousApp) {
             setTimeout(() => {
@@ -624,7 +632,7 @@ export default function HomeScreen() {
         isDestructive
         onConfirm={() => {
           if (deletingCollection) {
-            deleteCollection(deletingCollection.id);
+            performDeleteCollectionWithUndo(deletingCollection);
             setDeletingCollection(null);
           }
         }}
@@ -637,7 +645,10 @@ export default function HomeScreen() {
         target={itemActionTarget}
         onClose={() => setItemActionTarget(null)}
         onOpenLink={handleOpenLink}
-        onTogglePin={(it) => togglePin(it.id)}
+        onTogglePin={(it) => {
+          togglePin(it.id);
+          notifyTogglePinToast(it.isPinned);
+        }}
         onShare={handleShareItem}
         onDelete={(it) => setDeletingItem(it)}
         onOpenDetail={(it) => router.push(`/link/${it.id}`)}
@@ -649,7 +660,7 @@ export default function HomeScreen() {
         title={`Hapus Simpanan?`}
         message={
           deletingItem
-            ? `Apakah Anda yakin ingin menghapus "${deletingItem.title}"? Tindakan ini tidak dapat dibatalkan.`
+            ? `Hapus "${deletingItem.title}"? Kamu bisa membatalkannya lewat tombol Urungkan.`
             : ""
         }
         confirmText="Ya, Hapus"
@@ -657,7 +668,7 @@ export default function HomeScreen() {
         isDestructive
         onConfirm={() => {
           if (deletingItem) {
-            deleteLink(deletingItem.id);
+            performDeleteLinkWithUndo(deletingItem);
             setDeletingItem(null);
           }
         }}
