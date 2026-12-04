@@ -5,21 +5,27 @@
 
 const ID_MONTHS: Record<string, number> = {
   januari: 0,
+  january: 0,
   jan: 0,
   februari: 1,
+  february: 1,
   pebruari: 1,
   feb: 1,
   maret: 2,
+  march: 2,
   mar: 2,
   april: 3,
   apr: 3,
   mei: 4,
   may: 4,
   juni: 5,
+  june: 5,
   jun: 5,
   juli: 6,
+  july: 6,
   jul: 6,
   agustus: 7,
+  august: 7,
   agu: 7,
   ags: 7,
   aug: 7,
@@ -27,12 +33,14 @@ const ID_MONTHS: Record<string, number> = {
   sep: 8,
   sept: 8,
   oktober: 9,
+  october: 9,
   okt: 9,
   oct: 9,
   november: 10,
   nopember: 10,
   nov: 10,
   desember: 11,
+  december: 11,
   des: 11,
   dec: 11,
 };
@@ -59,6 +67,48 @@ export interface DetectedDeadline {
   confidence: "high" | "medium";
 }
 
+function buildValidatedDeadline(params: {
+  day: number;
+  monthIdx: number;
+  explicitYear?: number;
+  snippet: string;
+  confidence: "high" | "medium";
+  now: Date;
+}): DetectedDeadline | null {
+  const { day, monthIdx, explicitYear, snippet, confidence, now } = params;
+  if (!Number.isInteger(monthIdx) || monthIdx < 0 || monthIdx > 11) return null;
+  if (!Number.isInteger(day) || day < 1 || day > 31) return null;
+
+  let year = explicitYear ?? now.getFullYear();
+  if (explicitYear === undefined) {
+    const candidate = new Date(year, monthIdx, day, 23, 59, 59);
+    if (
+      candidate.getMonth() === monthIdx &&
+      candidate.getDate() === day &&
+      candidate.getTime() < now.getTime() - 24 * 3600 * 1000
+    ) {
+      year += 1;
+    }
+  }
+
+  const targetDate = new Date(year, monthIdx, day, 23, 59, 59);
+  if (
+    targetDate.getFullYear() !== year ||
+    targetDate.getMonth() !== monthIdx ||
+    targetDate.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return {
+    date: targetDate,
+    dateTimestamp: targetDate.getTime(),
+    detectedSnippet: snippet.trim(),
+    formattedDate: `${day} ${MONTH_NAMES_SHORT[monthIdx]} ${year}`,
+    confidence,
+  };
+}
+
 /**
  * Detect deadline or event date from text (captions, notes, titles).
  */
@@ -69,111 +119,219 @@ export function detectDeadlineFromText(text: string): DetectedDeadline | null {
   if (cleanText.length < 3) return null;
 
   const now = new Date();
-  const currentYear = now.getFullYear();
 
-  // Pattern 1: Date ranges like "1 - 25 November 2026" or "10 s.d. 25 Des"
-  const rangeRegex = /(?:periode|jadwal|tanggal|dari)?\s*\d{1,2}\s*(?:-|–|—|s\.?d\.?|sampai|hingga)\s*(\d{1,2})\s+([a-zA-Z]+)(?:\s+(\d{4}))?/i;
-  const rangeMatch = cleanText.match(rangeRegex);
-  if (rangeMatch) {
-    const day = parseInt(rangeMatch[1], 10);
-    const monthStr = rangeMatch[2].toLowerCase();
-    const yearStr = rangeMatch[3];
-    const monthIdx = ID_MONTHS[monthStr];
+  // Pattern 1A: Date ranges with month on both sides (e.g. "01 Desember- 15 Desember 2026")
+  const dualMonthRangeRegex =
+    /\b(\d{1,2})\s+([a-zA-Z]{3,12})(?:,?\s+\d{4})?\s*(?:-|–|—|s\.?d\.?|sampai(?:\s+dengan)?|hingga|to)\s*(\d{1,2})\s+([a-zA-Z]{3,12})(?:,?\s*(\d{4}))?\b/gi;
+  for (const match of cleanText.matchAll(dualMonthRangeRegex)) {
+    const startMonthIdx = ID_MONTHS[match[2].toLowerCase()];
+    const endMonthIdx = ID_MONTHS[match[4].toLowerCase()];
+    if (startMonthIdx === undefined || endMonthIdx === undefined) continue;
 
-    if (monthIdx !== undefined && day >= 1 && day <= 31) {
-      let year = yearStr ? parseInt(yearStr, 10) : currentYear;
-      if (!yearStr) {
-        const candidate = new Date(year, monthIdx, day, 23, 59, 59);
-        if (candidate.getTime() < now.getTime() - 24 * 3600 * 1000) {
-          year += 1;
-        }
-      }
-      const targetDate = new Date(year, monthIdx, day, 23, 59, 59);
-      return {
-        date: targetDate,
-        dateTimestamp: targetDate.getTime(),
-        detectedSnippet: rangeMatch[0].trim(),
-        formattedDate: `${day} ${MONTH_NAMES_SHORT[monthIdx]} ${year}`,
-        confidence: "high",
-      };
-    }
+    const startDay = parseInt(match[1], 10);
+    const endDay = parseInt(match[3], 10);
+    if (startDay < 1 || startDay > 31) continue;
+
+    const explicitYear = match[5] ? parseInt(match[5], 10) : undefined;
+    const built = buildValidatedDeadline({
+      day: endDay,
+      monthIdx: endMonthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
   }
 
-  // Pattern 2: Contextual deadline keywords ("deadline", "batas akhir", "ditutup", "due date", "s.d.")
-  const keywordDateRegex = /(?:deadline|tenggat|batas\s+(?:akhir|pendaftaran|pengumpulan|submit)?|ditutup|terakhir|due\s*(?:date)?|close[ds]?|s\.?d\.?|sampai|hingga)\s*[:\-\s]?\s*(\d{1,2})\s+([a-zA-Z]+)(?:\s+(\d{4}))?/i;
-  const kwMatch = cleanText.match(keywordDateRegex);
-  if (kwMatch) {
-    const day = parseInt(kwMatch[1], 10);
-    const monthStr = kwMatch[2].toLowerCase();
-    const yearStr = kwMatch[3];
-    const monthIdx = ID_MONTHS[monthStr];
+  // Pattern 1B: Date ranges sharing ending month ("1 - 25 November 2026", "10 s.d. 25 Des")
+  const singleMonthRangeRegex =
+    /\b(\d{1,2})\s*(?:-|–|—|s\.?d\.?|sampai(?:\s+dengan)?|hingga|to)\s*(\d{1,2})\s+([a-zA-Z]{3,12})(?:,?\s*(\d{4}))?\b/gi;
+  for (const match of cleanText.matchAll(singleMonthRangeRegex)) {
+    const startDay = parseInt(match[1], 10);
+    const endDay = parseInt(match[2], 10);
+    const monthIdx = ID_MONTHS[match[3].toLowerCase()];
+    if (monthIdx === undefined || startDay < 1 || startDay > 31) continue;
 
-    if (monthIdx !== undefined && day >= 1 && day <= 31) {
-      let year = yearStr ? parseInt(yearStr, 10) : currentYear;
-      if (!yearStr) {
-        const candidate = new Date(year, monthIdx, day, 23, 59, 59);
-        if (candidate.getTime() < now.getTime() - 24 * 3600 * 1000) {
-          year += 1;
-        }
-      }
-      const targetDate = new Date(year, monthIdx, day, 23, 59, 59);
-      return {
-        date: targetDate,
-        dateTimestamp: targetDate.getTime(),
-        detectedSnippet: kwMatch[0].trim(),
-        formattedDate: `${day} ${MONTH_NAMES_SHORT[monthIdx]} ${year}`,
-        confidence: "high",
-      };
-    }
+    const explicitYear = match[4] ? parseInt(match[4], 10) : undefined;
+    const built = buildValidatedDeadline({
+      day: endDay,
+      monthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
   }
 
-  // Pattern 3: Slash or dash formats with keywords (e.g. "Deadline: 25/11/2026" or "Batas: 25-11-2026")
-  const kwSlashRegex = /(?:deadline|tenggat|batas|ditutup|due|close)\s*[:\-\s]?\s*(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/i;
-  const slashMatch = cleanText.match(kwSlashRegex);
-  if (slashMatch) {
-    const day = parseInt(slashMatch[1], 10);
-    const month = parseInt(slashMatch[2], 10) - 1;
-    let year = slashMatch[3] ? parseInt(slashMatch[3], 10) : currentYear;
+  // Pattern 1C: English month-first date range ("December 1 - 15, 2026" or "Dec 1 - Dec 15, 2026")
+  const englishRangeRegex =
+    /\b([a-zA-Z]{3,12})\s+(\d{1,2})(?:,?\s*\d{4})?\s*(?:-|–|—|s\.?d\.?|sampai(?:\s+dengan)?|hingga|to)\s*(?:([a-zA-Z]{3,12})\s+)?(\d{1,2})(?:,?\s*(\d{4}))?\b/gi;
+  for (const match of cleanText.matchAll(englishRangeRegex)) {
+    const startMonthIdx = ID_MONTHS[match[1].toLowerCase()];
+    const endMonthIdx = match[3]
+      ? ID_MONTHS[match[3].toLowerCase()]
+      : startMonthIdx;
+    if (startMonthIdx === undefined || endMonthIdx === undefined) continue;
+
+    const startDay = parseInt(match[2], 10);
+    const endDay = parseInt(match[4], 10);
+    if (startDay < 1 || startDay > 31) continue;
+
+    const explicitYear = match[5] ? parseInt(match[5], 10) : undefined;
+    const built = buildValidatedDeadline({
+      day: endDay,
+      monthIdx: endMonthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
+  }
+
+  // Pattern 1D: Numeric slash/dash ranges ("01/12/2026 - 15/12/2026")
+  const numericRangeRegex =
+    /\b\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\s*(?:-|–|—|s\.?d\.?|sampai(?:\s+dengan)?|hingga|to)\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/gi;
+  for (const match of cleanText.matchAll(numericRangeRegex)) {
+    const day = parseInt(match[1], 10);
+    const monthIdx = parseInt(match[2], 10) - 1;
+    let year = parseInt(match[3], 10);
     if (year < 100) year += 2000;
 
-    if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
-      const targetDate = new Date(year, month, day, 23, 59, 59);
-      return {
-        date: targetDate,
-        dateTimestamp: targetDate.getTime(),
-        detectedSnippet: slashMatch[0].trim(),
-        formattedDate: `${day} ${MONTH_NAMES_SHORT[month]} ${year}`,
-        confidence: "high",
-      };
-    }
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear: year,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
   }
 
-  // Pattern 4: General date pattern ("25 November 2026" or "15 Des 2026")
-  const generalDateRegex = /\b(\d{1,2})\s+([a-zA-Z]{3,10})(?:\s+(\d{4}))?\b/i;
-  const genMatch = cleanText.match(generalDateRegex);
-  if (genMatch) {
-    const day = parseInt(genMatch[1], 10);
-    const monthStr = genMatch[2].toLowerCase();
-    const yearStr = genMatch[3];
-    const monthIdx = ID_MONTHS[monthStr];
+  // Pattern 2A: Contextual deadline keywords + Day Month [Year]
+  const keywordPrefix =
+    "(?:application\\s+deadline|deadline|tenggat(?:\\s+waktu)?|batas(?:\\s+(?:akhir|pendaftaran|pengumpulan|registrasi|submit)){0,2}|ditutup(?:\\s+(?:pada|tanggal))?|close[ds]?(?:\\s+on)?|due(?:\\s*date)?|terakhir(?:\\s+(?:daftar|pendaftaran|submit|pengumpulan))?|recruitment\\s+period|registration\\s+period|periode(?:\\s+pendaftaran)?|s\\.?d\\.?|sampai|hingga)";
+  const keywordDateRegex = new RegExp(
+    `${keywordPrefix}(?:\\s*[:\\-]\\s*|\\s+)(\\d{1,2})\\s+([a-zA-Z]{3,12})(?:,?\\s*(\\d{4}))?\\b`,
+    "gi"
+  );
+  for (const match of cleanText.matchAll(keywordDateRegex)) {
+    const day = parseInt(match[1], 10);
+    const monthIdx = ID_MONTHS[match[2].toLowerCase()];
+    if (monthIdx === undefined) continue;
 
-    if (monthIdx !== undefined && day >= 1 && day <= 31) {
-      let year = yearStr ? parseInt(yearStr, 10) : currentYear;
-      if (!yearStr) {
-        const candidate = new Date(year, monthIdx, day, 23, 59, 59);
-        if (candidate.getTime() < now.getTime() - 24 * 3600 * 1000) {
-          year += 1;
-        }
-      }
-      const targetDate = new Date(year, monthIdx, day, 23, 59, 59);
-      return {
-        date: targetDate,
-        dateTimestamp: targetDate.getTime(),
-        detectedSnippet: genMatch[0].trim(),
-        formattedDate: `${day} ${MONTH_NAMES_SHORT[monthIdx]} ${year}`,
-        confidence: "medium",
-      };
-    }
+    const explicitYear = match[3] ? parseInt(match[3], 10) : undefined;
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
+  }
+
+  // Pattern 2B: Contextual deadline keywords + Month Day, [Year] (e.g. "Application Deadline: December 15, 2026")
+  const keywordMonthFirstRegex = new RegExp(
+    `${keywordPrefix}(?:\\s*[:\\-]\\s*|\\s+)([a-zA-Z]{3,12})\\s+(\\d{1,2})(?:,?\\s*(\\d{4}))?\\b`,
+    "gi"
+  );
+  for (const match of cleanText.matchAll(keywordMonthFirstRegex)) {
+    const monthIdx = ID_MONTHS[match[1].toLowerCase()];
+    const day = parseInt(match[2], 10);
+    if (monthIdx === undefined) continue;
+
+    const explicitYear = match[3] ? parseInt(match[3], 10) : undefined;
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
+  }
+
+  // Pattern 3: Slash, dash, or ISO formats with keywords ("Deadline: 25/11/2026", "Batas: 05-03-27", "Deadline: 2026-12-15")
+  const kwIsoRegex = new RegExp(
+    `${keywordPrefix}(?:\\s*[:\\-]\\s*|\\s+)(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b`,
+    "gi"
+  );
+  for (const match of cleanText.matchAll(kwIsoRegex)) {
+    const year = parseInt(match[1], 10);
+    const monthIdx = parseInt(match[2], 10) - 1;
+    const day = parseInt(match[3], 10);
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear: year,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
+  }
+
+  const kwSlashRegex =
+    /(?:deadline|tenggat|batas|ditutup|due|close[ds]?)(?:\s*[:\-]\s*|\s+)(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/gi;
+  for (const match of cleanText.matchAll(kwSlashRegex)) {
+    const day = parseInt(match[1], 10);
+    const monthIdx = parseInt(match[2], 10) - 1;
+    let explicitYear = match[3] ? parseInt(match[3], 10) : undefined;
+    if (explicitYear !== undefined && explicitYear < 100) explicitYear += 2000;
+
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "high",
+      now,
+    });
+    if (built) return built;
+  }
+
+  // Pattern 4A: General Day Month [Year] scanned globally (skips non-month numbers like "Batch 12 Kesempatan")
+  const generalDateRegex = /\b(\d{1,2})\s+([a-zA-Z]{3,12})(?:,?\s*(\d{4}))?\b/gi;
+  for (const match of cleanText.matchAll(generalDateRegex)) {
+    const day = parseInt(match[1], 10);
+    const monthIdx = ID_MONTHS[match[2].toLowerCase()];
+    if (monthIdx === undefined) continue;
+
+    const explicitYear = match[3] ? parseInt(match[3], 10) : undefined;
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear,
+      snippet: match[0],
+      confidence: "medium",
+      now,
+    });
+    if (built) return built;
+  }
+
+  // Pattern 4B: General Month Day, [Year] (e.g. "December 15, 2026")
+  const generalMonthFirstRegex = /\b([a-zA-Z]{3,12})\s+(\d{1,2}),\s*(\d{4})\b/gi;
+  for (const match of cleanText.matchAll(generalMonthFirstRegex)) {
+    const monthIdx = ID_MONTHS[match[1].toLowerCase()];
+    const day = parseInt(match[2], 10);
+    const year = parseInt(match[3], 10);
+    if (monthIdx === undefined) continue;
+
+    const built = buildValidatedDeadline({
+      day,
+      monthIdx,
+      explicitYear: year,
+      snippet: match[0],
+      confidence: "medium",
+      now,
+    });
+    if (built) return built;
   }
 
   return null;
