@@ -49,6 +49,176 @@ function buildFocusSessionIds<
   return chosen.map((i) => i.id);
 }
 
+const CONFETTI_SPECS = [
+  { dx: -78, dy: -66, rot: "-24deg", color: "#F7CB54", size: 12, radius: 3 },
+  { dx: 76, dy: -62, rot: "28deg", color: "#8FC9FF", size: 11, radius: 6 },
+  { dx: -92, dy: 8, rot: "-14deg", color: "#A6E3D1", size: 10, radius: 2 },
+  { dx: 92, dy: 12, rot: "20deg", color: "#FF8C79", size: 12, radius: 6 },
+  { dx: -68, dy: 68, rot: "35deg", color: "#D0B7FF", size: 11, radius: 3 },
+  { dx: 70, dy: 64, rot: "-32deg", color: "#F7CB54", size: 10, radius: 5 },
+  { dx: -16, dy: -88, rot: "16deg", color: "#FF8C79", size: 9, radius: 4.5 },
+  { dx: 24, dy: -84, rot: "-18deg", color: "#A6E3D1", size: 10, radius: 2 },
+];
+
+function FocusCompletionView({
+  totalCount,
+  newlyReviewedCount,
+  onDone,
+}: {
+  totalCount: number;
+  newlyReviewedCount: number;
+  onDone: () => void;
+}) {
+  const badgeAnim = useRef(new Animated.Value(0)).current;
+  const burstAnim = useRef(new Animated.Value(0)).current;
+  const contentAnim = useRef(new Animated.Value(0)).current;
+  const useNative = Platform.OS !== "web";
+
+  useEffect(() => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+    Animated.parallel([
+      Animated.spring(badgeAnim, {
+        toValue: 1,
+        tension: 82,
+        friction: 6,
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(burstAnim, {
+        toValue: 1,
+        duration: 620,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }),
+      Animated.sequence([
+        Animated.delay(110),
+        Animated.spring(contentAnim, {
+          toValue: 1,
+          tension: 76,
+          friction: 9,
+          useNativeDriver: useNative,
+        }),
+      ]),
+    ]).start();
+  }, [badgeAnim, burstAnim, contentAnim, useNative]);
+
+  return (
+    <SafeAreaView style={[styles.container, styles.center, { backgroundColor: "#141414" }]}>
+      <View style={styles.celebrationBadgeHost}>
+        {CONFETTI_SPECS.map((piece, idx) => (
+          <Animated.View
+            key={idx}
+            pointerEvents="none"
+            style={[
+              styles.confettiPiece,
+              {
+                width: piece.size,
+                height: piece.size,
+                borderRadius: piece.radius,
+                backgroundColor: piece.color,
+                opacity: burstAnim.interpolate({
+                  inputRange: [0, 0.15, 0.8, 1],
+                  outputRange: [0, 1, 0.95, 0.25],
+                }),
+                transform: [
+                  {
+                    translateX: burstAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, piece.dx],
+                    }),
+                  },
+                  {
+                    translateY: burstAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, piece.dy],
+                    }),
+                  },
+                  { rotate: piece.rot },
+                  {
+                    scale: burstAnim.interpolate({
+                      inputRange: [0, 0.35, 1],
+                      outputRange: [0.3, 1.15, 0.95],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ))}
+
+        <Animated.View
+          style={[
+            styles.successCircle,
+            {
+              opacity: badgeAnim.interpolate({
+                inputRange: [0, 0.3, 1],
+                outputRange: [0, 1, 1],
+              }),
+              transform: [
+                {
+                  scale: badgeAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.45, 1],
+                  }),
+                },
+                {
+                  rotate: badgeAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ["-14deg", "0deg"],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <Check size={48} color="#FFFFFF" strokeWidth={3} />
+        </Animated.View>
+      </View>
+
+      <Animated.View
+        style={[
+          styles.completedBodyWrap,
+          {
+            opacity: contentAnim,
+            transform: [
+              {
+                translateY: contentAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [18, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <Text style={[styles.completedTitle, { color: "#FFFFFF" }]}>
+          Keren, sudah beres semua!
+        </Text>
+        <Text style={[styles.completedSub, { color: "#A09D95" }]}>
+          {totalCount} link selesai kamu rapikan di Mode Fokus.
+        </Text>
+
+        <View style={styles.completedStatsRow}>
+          <View style={[styles.completedStatPill, { backgroundColor: "#F7CB54" }]}>
+            <Text style={styles.completedStatPillText}>{totalCount} Ditinjau</Text>
+          </View>
+          {newlyReviewedCount > 0 ? (
+            <View style={[styles.completedStatPill, { backgroundColor: "#A6E3D1" }]}>
+              <Text style={styles.completedStatPillText}>
+                +{newlyReviewedCount} Baru Beres
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <NeoButton variant="yellow" size="lg" onPress={onDone}>
+          Selesai
+        </NeoButton>
+      </Animated.View>
+    </SafeAreaView>
+  );
+}
+
 export default function FocusModeScreen() {
   const { collectionId, dateKey } = useLocalSearchParams<{
     collectionId?: string;
@@ -244,30 +414,17 @@ export default function FocusModeScreen() {
 
   if (isCompleted) {
     return (
-      <SafeAreaView style={[styles.container, styles.center, { backgroundColor: "#141414" }]}>
-        <View style={styles.successCircle}>
-          <Check size={48} color="#FFFFFF" strokeWidth={3} />
-        </View>
-        <Text style={[styles.completedTitle, { color: "#FFFFFF" }]}>
-          Keren, sudah beres semua!
-        </Text>
-        <Text style={[styles.completedSub, { color: "#A09D95" }]}>
-          {queue.length} link selesai kamu rapikan di Mode Fokus.
-        </Text>
-        <NeoButton
-          variant="yellow"
-          size="lg"
-          onPress={() => {
-            Haptics.selectionAsync();
-            if (reviewedIds.length > 0) {
-              markLinksReviewed(reviewedIds);
-            }
-            safeBack(router, "/home");
-          }}
-        >
-          Selesai
-        </NeoButton>
-      </SafeAreaView>
+      <FocusCompletionView
+        totalCount={queue.length}
+        newlyReviewedCount={reviewedIds.length}
+        onDone={() => {
+          Haptics.selectionAsync();
+          if (reviewedIds.length > 0) {
+            markLinksReviewed(reviewedIds);
+          }
+          safeBack(router, "/home");
+        }}
+      />
     );
   }
 
@@ -613,12 +770,47 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: "900",
     marginBottom: 8,
+    textAlign: "center",
   },
   completedSub: {
     fontSize: 14,
     textAlign: "center",
     lineHeight: 20,
+    marginBottom: 16,
+  },
+  celebrationBadgeHost: {
+    width: 140,
+    height: 140,
+    justifyContent: "center",
+    alignItems: "center",
+    position: "relative",
+    marginBottom: 8,
+  },
+  confettiPiece: {
+    position: "absolute",
+    borderWidth: 1.5,
+    borderColor: "#000000",
+  },
+  completedBodyWrap: {
+    alignItems: "center",
+    width: "100%",
+  },
+  completedStatsRow: {
+    flexDirection: "row",
+    gap: 10,
     marginBottom: 24,
+  },
+  completedStatPill: {
+    borderWidth: 2,
+    borderColor: "#000000",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  completedStatPillText: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#000000",
   },
   successCircle: {
     width: 84,
@@ -629,7 +821,11 @@ const styles = StyleSheet.create({
     borderColor: "#000000",
     justifyContent: "center",
     alignItems: "center",
-    marginBottom: 20,
+    shadowColor: "#000000",
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 0.9,
+    shadowRadius: 0,
+    elevation: 6,
   },
   header: {
     flexDirection: "row",
