@@ -2,33 +2,55 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
-import { useSimpanInStore } from "../store/useSimpanInStore";
+import { SYSTEM_COLLECTION, useSimpanInStore } from "../store/useSimpanInStore";
+import {
+  BackupImportMode,
+  ParsedBackupData,
+  parseBackupJson,
+} from "./backupMerge";
+
+export type { BackupImportMode, ParsedBackupData };
 
 export interface BackupResult {
   success: boolean;
   count: number;
+  addedCount?: number;
+  updatedCount?: number;
+  skippedOlderCount?: number;
+  mode?: BackupImportMode;
+  error?: string;
+}
+
+export interface PickedBackupResult {
+  canceled: boolean;
+  data?: ParsedBackupData;
   error?: string;
 }
 
 export async function exportBackup(): Promise<boolean> {
   try {
-    const { collections, items, settings } = useSimpanInStore.getState();
+    const store = useSimpanInStore.getState();
+    const { collections, items, settings } = store;
+    const exportedAt = new Date().toISOString();
+
     const backupData = {
       app: "SimpanIn",
       version: "2.0.0",
       architecture: "local-first",
-      exportedAt: new Date().toISOString(),
+      exportedAt,
       settings: {
         darkMode: settings.darkMode,
         homeTitle: settings.homeTitle,
         cloudSyncEnabled: settings.cloudSyncEnabled,
         autoExtractMetadata: settings.autoExtractMetadata,
+        notificationsEnabled: settings.notificationsEnabled,
+        lastBackupDate: exportedAt,
       },
       collections,
       items,
     };
 
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = exportedAt.slice(0, 10);
     const fileName = `SimpanIn_Backup_${dateStr}.json`;
     const jsonString = JSON.stringify(backupData, null, 2);
 
@@ -43,6 +65,7 @@ export async function exportBackup(): Promise<boolean> {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      store.setLastBackupDate(exportedAt);
       return true;
     }
 
@@ -61,6 +84,7 @@ export async function exportBackup(): Promise<boolean> {
         dialogTitle: "Ekspor Cadangan SimpanIn",
         UTI: "public.json",
       });
+      store.setLastBackupDate(exportedAt);
       return true;
     } else {
       return false;
@@ -71,7 +95,7 @@ export async function exportBackup(): Promise<boolean> {
   }
 }
 
-export async function importBackup(): Promise<BackupResult> {
+export async function pickBackupFile(): Promise<PickedBackupResult> {
   try {
     const result = await DocumentPicker.getDocumentAsync({
       type: "application/json",
@@ -79,7 +103,7 @@ export async function importBackup(): Promise<BackupResult> {
     });
 
     if (result.canceled || !result.assets || result.assets.length === 0) {
-      return { success: false, count: 0 };
+      return { canceled: true };
     }
 
     const asset = result.assets[0];
@@ -96,22 +120,61 @@ export async function importBackup(): Promise<BackupResult> {
       });
     }
 
-    const data = JSON.parse(content);
-    if (!data.collections || !Array.isArray(data.collections)) {
-      return { success: false, count: 0, error: "Format berkas tidak valid: Koleksi tidak ditemukan" };
-    }
-
-    useSimpanInStore.getState().importDatabase({
-      collections: data.collections,
-      items: data.items || [],
-      settings: data.settings || {},
-    });
-
-    const itemCount = Array.isArray(data.items) ? data.items.length : 0;
-    return { success: true, count: itemCount };
+    const parsed = parseBackupJson(content, SYSTEM_COLLECTION);
+    return { canceled: false, data: parsed };
   } catch (err: any) {
-    console.error("Failed to import backup:", err);
-    return { success: false, count: 0, error: err?.message || "Gagal membaca berkas cadangan" };
+    console.error("Failed to pick or parse backup:", err);
+    return {
+      canceled: false,
+      error: err?.message || "Gagal membaca berkas cadangan",
+    };
   }
 }
 
+export function applyBackupImport(
+  data: ParsedBackupData,
+  mode: BackupImportMode = "merge"
+): BackupResult {
+  const summary = useSimpanInStore.getState().importDatabase({
+    collections: data.collections,
+    items: data.items,
+    settings: data.settings,
+    mode,
+  });
+
+  return {
+    success: true,
+    count: data.items.length,
+    addedCount: summary.addedItemCount,
+    updatedCount: summary.updatedItemCount,
+    skippedOlderCount: summary.skippedOlderItemCount,
+    mode: summary.mode,
+  };
+}
+
+export async function importBackup(options?: {
+  mode?: BackupImportMode;
+}): Promise<BackupResult> {
+  try {
+    const picked = await pickBackupFile();
+    if (picked.canceled) {
+      return { success: false, count: 0 };
+    }
+    if (!picked.data) {
+      return {
+        success: false,
+        count: 0,
+        error: picked.error || "Gagal membaca berkas cadangan",
+      };
+    }
+
+    return applyBackupImport(picked.data, options?.mode ?? "merge");
+  } catch (err: any) {
+    console.error("Failed to import backup:", err);
+    return {
+      success: false,
+      count: 0,
+      error: err?.message || "Gagal membaca berkas cadangan",
+    };
+  }
+}

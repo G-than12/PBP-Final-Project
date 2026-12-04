@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,9 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  Modal,
+  TouchableWithoutFeedback,
+  Animated,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,20 +19,42 @@ import {
   Download,
   Upload,
   FileJson,
-  CheckCircle2,
-  AlertTriangle,
   FolderTree,
   Bookmark,
   ShieldCheck,
+  Clock,
+  GitMerge,
+  RefreshCw,
 } from "lucide-react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
-import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
+import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_LG } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
 import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
-import { exportBackup, importBackup } from "../../src/utils/backupManager";
+import { useModalTransition } from "../../src/components/ui/useModalTransition";
+import {
+  BackupImportMode,
+  BackupResult,
+  ParsedBackupData,
+  applyBackupImport,
+  exportBackup,
+  pickBackupFile,
+} from "../../src/utils/backupManager";
 import { safeBack } from "../../src/utils/navigation";
+
+function formatBackupTimestamp(iso?: string): string {
+  if (!iso) return "Belum pernah";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "Belum pernah";
+  return new Date(ms).toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export default function BackupScreen() {
   const router = useRouter();
@@ -39,9 +64,24 @@ export default function BackupScreen() {
 
   const collections = useSimpanInStore((state) => state.collections);
   const items = useSimpanInStore((state) => state.items);
+  const lastBackupDate = useSimpanInStore(
+    (state) => state.settings.lastBackupDate
+  );
 
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<ParsedBackupData | null>(null);
+  const cachedPendingRef = useRef<ParsedBackupData | null>(null);
+  if (pendingBackup) {
+    cachedPendingRef.current = pendingBackup;
+  }
+
+  const restoreModal = useModalTransition(Boolean(pendingBackup), {
+    enterType: "spring",
+    tension: 88,
+    friction: 8,
+    exitDurationMs: 180,
+  });
 
   const handleExport = async () => {
     Haptics.selectionAsync();
@@ -65,20 +105,51 @@ export default function BackupScreen() {
     }
   };
 
+  const announceImportSuccess = (res: BackupResult) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (res.mode === "replace") {
+      Alert.alert(
+        "Pemulihan Selesai (Timpa)",
+        `Data lokal diganti dengan ${res.count} tautan dari berkas cadangan.`
+      );
+      return;
+    }
+
+    const added = res.addedCount ?? 0;
+    const updated = res.updatedCount ?? 0;
+    const kept = res.skippedOlderCount ?? 0;
+    const parts = [`${added} tautan baru ditambahkan`, `${updated} diperbarui`];
+    if (kept > 0) {
+      parts.push(`${kept} data lokal lebih baru dipertahankan`);
+    }
+    Alert.alert("Penggabungan Berhasil", parts.join(", ") + ".");
+  };
+
   const handleImport = async () => {
     Haptics.selectionAsync();
     setIsImporting(true);
     try {
-      const res = await importBackup();
-      if (res.success) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert(
-          "Pemulihan Berhasil",
-          `${res.count} tautan dan koleksi terkait telah berhasil diimpor ke ruang kerja SimpanIn Anda.`
-        );
-      } else if (res.error) {
-        Alert.alert("Gagal Mengimpor", res.error);
+      const picked = await pickBackupFile();
+      if (picked.canceled) {
+        return;
       }
+      if (!picked.data) {
+        Alert.alert(
+          "Gagal Mengimpor",
+          picked.error || "Gagal membaca berkas cadangan."
+        );
+        return;
+      }
+
+      const hasExistingWorkspaceData =
+        items.length > 0 || collections.some((c) => !c.isSystem);
+      if (!hasExistingWorkspaceData) {
+        const res = applyBackupImport(picked.data, "merge");
+        announceImportSuccess(res);
+        return;
+      }
+
+      setPendingBackup(picked.data);
     } catch (err: any) {
       Alert.alert(
         "Gagal Mengimpor",
@@ -87,6 +158,15 @@ export default function BackupScreen() {
     } finally {
       setIsImporting(false);
     }
+  };
+
+  const handleApplyMode = (mode: BackupImportMode) => {
+    const target = pendingBackup || cachedPendingRef.current;
+    setPendingBackup(null);
+    if (!target) return;
+
+    const res = applyBackupImport(target, mode);
+    announceImportSuccess(res);
   };
 
   return (
@@ -172,6 +252,21 @@ export default function BackupScreen() {
                   {items.length} Tautan
                 </Text>
               </View>
+            </View>
+
+            <View
+              style={[
+                styles.lastBackupRow,
+                { backgroundColor: theme.cardSecondary, borderColor: theme.border },
+              ]}
+            >
+              <Clock size={14} color={theme.textMuted} />
+              <Text style={[styles.lastBackupLabel, { color: theme.textMuted }]}>
+                Terakhir dicadangkan:
+              </Text>
+              <Text style={[styles.lastBackupValue, { color: theme.text }]}>
+                {formatBackupTimestamp(lastBackupDate)}
+              </Text>
             </View>
 
             <View style={styles.btnWrapper}>
@@ -265,6 +360,110 @@ export default function BackupScreen() {
         </View>
       </ScrollView>
       </ScreenEntrance>
+
+      {/* Restore Mode Modal (Merge vs Replace) */}
+      {restoreModal.isRendered && cachedPendingRef.current ? (
+        <Modal
+          visible={restoreModal.isRendered}
+          transparent
+          animationType="none"
+          onRequestClose={() => setPendingBackup(null)}
+        >
+          <Animated.View
+            pointerEvents={pendingBackup ? "auto" : "none"}
+            style={[styles.modalOverlay, { opacity: restoreModal.progress }]}
+          >
+            <TouchableWithoutFeedback onPress={() => setPendingBackup(null)}>
+              <View style={StyleSheet.absoluteFill} />
+            </TouchableWithoutFeedback>
+
+            <Animated.View
+              style={[
+                styles.modalBox,
+                NEO_SHADOW_LG,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: isDark ? "#4A4640" : "#000000",
+                  transform: [
+                    {
+                      scale: restoreModal.progress.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.9, 1],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <Text style={[styles.modalTitle, { color: theme.text }]}>
+                Pilih Cara Pemulihan
+              </Text>
+              <Text style={[styles.modalSubtitle, { color: theme.textMuted }]}>
+                Ditemukan {cachedPendingRef.current.collections.length} koleksi dan{" "}
+                {cachedPendingRef.current.items.length} tautan
+                {cachedPendingRef.current.exportedAt
+                  ? ` (ekspor ${formatBackupTimestamp(
+                      cachedPendingRef.current.exportedAt
+                    )})`
+                  : ""}
+                .
+              </Text>
+
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => handleApplyMode("merge")}
+                style={[
+                  styles.modeOptionBtn,
+                  {
+                    backgroundColor: "#F7CB54",
+                    borderColor: "#000000",
+                  },
+                ]}
+              >
+                <GitMerge size={18} color="#000000" />
+                <View style={styles.modeOptionTextCol}>
+                  <Text style={styles.modeOptionTitleDark}>
+                    Gabung Data (Disarankan)
+                  </Text>
+                  <Text style={styles.modeOptionDescDark}>
+                    Gabung berdasarkan perubahan terbaru tanpa menghapus data saat ini.
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => handleApplyMode("replace")}
+                style={[
+                  styles.modeOptionBtn,
+                  {
+                    backgroundColor: isDark ? "#2C2222" : "#FFF1F0",
+                    borderColor: "#EF4444",
+                  },
+                ]}
+              >
+                <RefreshCw size={18} color="#EF4444" />
+                <View style={styles.modeOptionTextCol}>
+                  <Text style={[styles.modeOptionTitle, { color: "#EF4444" }]}>
+                    Timpa Semua Data
+                  </Text>
+                  <Text style={[styles.modeOptionDesc, { color: theme.textMuted }]}>
+                    Ganti seluruh koleksi & tautan saat ini dengan isi cadangan.
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <NeoButton
+                variant="secondary"
+                onPress={() => setPendingBackup(null)}
+                style={styles.modalCancelBtn}
+              >
+                Batal
+              </NeoButton>
+            </Animated.View>
+          </Animated.View>
+        </Modal>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -439,5 +638,86 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "500",
+  },
+  lastBackupRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  lastBackupLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  lastBackupValue: {
+    fontSize: 12,
+    fontWeight: "800",
+    marginLeft: "auto",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalBox: {
+    width: "100%",
+    maxWidth: 410,
+    borderRadius: 20,
+    borderWidth: 2.5,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    marginBottom: 6,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 16,
+    fontWeight: "600",
+  },
+  modeOptionBtn: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 2,
+    marginBottom: 10,
+  },
+  modeOptionTextCol: {
+    flex: 1,
+  },
+  modeOptionTitleDark: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: "#000000",
+  },
+  modeOptionDescDark: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: "#282522",
+    marginTop: 2,
+    fontWeight: "600",
+  },
+  modeOptionTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  modeOptionDesc: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+    fontWeight: "500",
+  },
+  modalCancelBtn: {
+    marginTop: 6,
   },
 });
