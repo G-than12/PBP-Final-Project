@@ -1,18 +1,74 @@
-import React from "react";
-import { View, StyleSheet } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Animated, Easing, Platform, StyleSheet } from "react-native";
 import Svg, { Path, Circle, Rect, G } from "react-native-svg";
 
 interface SimpanInMascotProps {
   size?: number;
   small?: boolean;
+  animated?: boolean;
 }
 
-export function SimpanInMascot({ size, small = false }: SimpanInMascotProps) {
+export function SimpanInMascot({
+  size,
+  small = false,
+  animated = !small,
+}: SimpanInMascotProps) {
   const width = size || (small ? 36 : 96);
   const height = width * 1.15;
+  const floatAnim = useRef(new Animated.Value(0)).current;
+  const useNative = Platform.OS !== "web";
+
+  useEffect(() => {
+    if (!animated) {
+      floatAnim.stopAnimation();
+      floatAnim.setValue(0);
+      return;
+    }
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(floatAnim, {
+          toValue: 1,
+          duration: 1450,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(floatAnim, {
+          toValue: 0,
+          duration: 1450,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+      ])
+    );
+    loop.start();
+
+    return () => {
+      loop.stop();
+    };
+  }, [animated, floatAnim, useNative]);
+
+  const animatedStyle = animated
+    ? {
+        transform: [
+          {
+            translateY: floatAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, -5],
+            }),
+          },
+          {
+            rotate: floatAnim.interpolate({
+              inputRange: [0, 0.5, 1],
+              outputRange: ["-1.2deg", "0deg", "1.2deg"],
+            }),
+          },
+        ],
+      }
+    : undefined;
 
   return (
-    <View style={[styles.container, { width, height }]}>
+    <Animated.View style={[styles.container, { width, height }, animatedStyle]}>
       <Svg viewBox="-4 -14 154 184" width="100%" height="100%">
         {/* Blue back ribbon layer */}
         <Path
@@ -56,7 +112,7 @@ export function SimpanInMascot({ size, small = false }: SimpanInMascotProps) {
           <Path d="M19 1v16" stroke="#F43F5E" strokeWidth="8" />
         </G>
       </Svg>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -66,4 +122,3 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
 });
-

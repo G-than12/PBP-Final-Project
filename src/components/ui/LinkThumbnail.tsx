@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, Image, StyleSheet, StyleProp, ViewStyle, Platform } from "react-native";
+import {
+  View,
+  Text,
+  Image,
+  StyleSheet,
+  StyleProp,
+  ViewStyle,
+  Platform,
+  Animated,
+  Easing,
+} from "react-native";
 import { isImageUrl } from "../../utils/metadataParser";
 import {
   cacheThumbnailLocally,
@@ -25,6 +35,10 @@ function getVisualFallback(image?: string, tags: string[] = []) {
       ? "home"
       : tags.includes("jepang")
       ? "travel"
+      : tags.some((t) => t.includes("video") || t.includes("reel"))
+      ? "video"
+      : tags.some((t) => t.includes("ui") || t.includes("design"))
+      ? "design"
       : "web";
 
   switch (imgType) {
@@ -34,13 +48,17 @@ function getVisualFallback(image?: string, tags: string[] = []) {
       return { bg: "#9CD7BE", symbol: "⌂" };
     case "travel":
       return { bg: "#E7A997", symbol: "京都" };
+    case "video":
+      return { bg: "#FFB8D2", symbol: "▶" };
+    case "design":
+      return { bg: "#D0B7FF", symbol: "✦" };
     default:
       return { bg: "#9DC3E9", symbol: "↗" };
   }
 }
 
 /**
- * Renders the link's fetched thumbnail image when `image` is a valid URL,
+ * Renders the link's fetched thumbnail image with subtle loading shimmer and fade-in,
  * automatically resolving and warming a permanent local file cache on native
  * so expired Instagram/TikTok CDN URLs stay visible offline and long-term.
  */
@@ -53,12 +71,19 @@ export function LinkThumbnail({
 }: LinkThumbnailProps) {
   const [hasError, setHasError] = useState(false);
   const [cachedUri, setCachedUri] = useState<string | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
   const failedCacheRef = useRef(false);
+
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const useNative = Platform.OS !== "web";
 
   useEffect(() => {
     let active = true;
     setHasError(false);
     setCachedUri(null);
+    setIsLoaded(false);
+    fadeAnim.setValue(0);
     failedCacheRef.current = false;
 
     if (
@@ -85,13 +110,55 @@ export function LinkThumbnail({
     return () => {
       active = false;
     };
-  }, [image]);
+  }, [image, fadeAnim]);
 
   const activeUri = cachedUri || (isImageUrl(image) ? image : undefined);
   const showImage = Boolean(activeUri) && !hasError;
   const fallback = getVisualFallback(image, tags);
 
+  useEffect(() => {
+    if (!showImage || isLoaded) {
+      shimmerAnim.stopAnimation();
+      return;
+    }
+
+    shimmerAnim.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, {
+          toValue: 1,
+          duration: 680,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(shimmerAnim, {
+          toValue: 0,
+          duration: 680,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: useNative,
+        }),
+      ])
+    );
+    loop.start();
+
+    return () => {
+      loop.stop();
+    };
+  }, [showImage, isLoaded, shimmerAnim, useNative]);
+
+  const handleImageLoad = () => {
+    setIsLoaded(true);
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 190,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: useNative,
+    }).start();
+  };
+
   const handleImageError = () => {
+    setIsLoaded(false);
+    fadeAnim.setValue(0);
     if (cachedUri && !failedCacheRef.current) {
       failedCacheRef.current = true;
       setCachedUri(null);
@@ -113,16 +180,38 @@ export function LinkThumbnail({
 
   return (
     <View style={[styles.container, { backgroundColor: fallback.bg }, style]}>
-      {showImage && activeUri ? (
-        <Image
-          source={{ uri: activeUri }}
-          style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          onError={handleImageError}
-        />
-      ) : (
+      {(!showImage || !isLoaded) && (
         <Text style={[styles.symbolBase, symbolStyle]}>{fallback.symbol}</Text>
       )}
+
+      {showImage && !isLoaded && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            styles.shimmerOverlay,
+            {
+              opacity: shimmerAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.08, 0.34],
+              }),
+            },
+          ]}
+        />
+      )}
+
+      {showImage && activeUri ? (
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: fadeAnim }]}>
+          <Image
+            source={{ uri: activeUri }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            onLoad={handleImageLoad}
+            onError={handleImageError}
+          />
+        </Animated.View>
+      ) : null}
+
       {children}
     </View>
   );
@@ -134,6 +223,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     position: "relative",
     overflow: "hidden",
+  },
+  shimmerOverlay: {
+    backgroundColor: "#FFFFFF",
   },
   symbolBase: {
     fontWeight: "900",
@@ -150,7 +242,7 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 2, height: 2 },
   },
   symbolLg: {
-    fontSize: 92,
-    textShadowOffset: { width: 4, height: 4 },
+    fontSize: 56,
+    textShadowOffset: { width: 3, height: 3 },
   },
 });

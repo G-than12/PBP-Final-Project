@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -9,8 +9,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   Animated,
+  PanResponder,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Haptics from "expo-haptics";
 import { X } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
@@ -39,9 +41,67 @@ export function NeoBottomSheet({
     exitDurationMs: 220,
   });
 
+  const dragY = useRef(new Animated.Value(0)).current;
+  const visibleRef = useRef(visible);
+  const onCloseRef = useRef(onClose);
+  visibleRef.current = visible;
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (visible) {
+      dragY.stopAnimation();
+      dragY.setValue(0);
+    }
+  }, [visible, dragY]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        visibleRef.current &&
+        Math.abs(gesture.dy) > 6 &&
+        Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderMove: (_, gesture) => {
+        const clamped = gesture.dy >= 0 ? gesture.dy : gesture.dy * 0.16;
+        dragY.setValue(clamped);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy > 85 || gesture.vy > 0.6) {
+          Haptics.selectionAsync();
+          onCloseRef.current();
+          return;
+        }
+        Animated.spring(dragY, {
+          toValue: 0,
+          tension: 115,
+          friction: 11,
+          overshootClamping: true,
+          useNativeDriver: Platform.OS !== "web",
+        }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(dragY, {
+          toValue: 0,
+          tension: 115,
+          friction: 11,
+          overshootClamping: true,
+          useNativeDriver: Platform.OS !== "web",
+        }).start();
+      },
+    })
+  ).current;
+
   if (!isRendered) return null;
 
   const safeBottomPadding = Math.max(insets.bottom, 16) + 8;
+  const backdropOpacity = Animated.multiply(
+    progress,
+    dragY.interpolate({
+      inputRange: [0, 260],
+      outputRange: [1, 0.25],
+      extrapolate: "clamp",
+    })
+  );
 
   return (
     <Modal
@@ -56,10 +116,7 @@ export function NeoBottomSheet({
         style={[
           styles.overlay,
           {
-            opacity: progress.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, 1],
-            }),
+            opacity: backdropOpacity,
           },
         ]}
       >
@@ -85,10 +142,13 @@ export function NeoBottomSheet({
                 }),
                 transform: [
                   {
-                    translateY: progress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [240, 0],
-                    }),
+                    translateY: Animated.add(
+                      progress.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [240, 0],
+                      }),
+                      dragY
+                    ),
                   },
                   {
                     scale: progress.interpolate({
@@ -100,36 +160,39 @@ export function NeoBottomSheet({
               },
             ]}
           >
-          <View
-            style={[
-              styles.grabBar,
-              { backgroundColor: isDark ? "#4A4640" : "#D6CFC4" },
-            ]}
-          />
+            {/* Swipe-down handle & header */}
+            <View {...panResponder.panHandlers}>
+              <View
+                style={[
+                  styles.grabBar,
+                  { backgroundColor: isDark ? "#4A4640" : "#D6CFC4" },
+                ]}
+              />
 
-          <View style={styles.header}>
-            <Text
-              style={[styles.title, { color: theme.text }]}
-              numberOfLines={1}
-            >
-              {title}
-            </Text>
-            <TouchableOpacity
-              onPress={onClose}
-              style={[
-                styles.closeBtn,
-                {
-                  backgroundColor: theme.cardSecondary,
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <X size={18} color={theme.text} strokeWidth={2.5} />
-            </TouchableOpacity>
-          </View>
+              <View style={styles.header}>
+                <Text
+                  style={[styles.title, { color: theme.text }]}
+                  numberOfLines={1}
+                >
+                  {title}
+                </Text>
+                <TouchableOpacity
+                  onPress={onClose}
+                  style={[
+                    styles.closeBtn,
+                    {
+                      backgroundColor: theme.cardSecondary,
+                      borderColor: isDark ? "#4A4640" : "#000000",
+                    },
+                  ]}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <X size={18} color={theme.text} strokeWidth={2.5} />
+                </TouchableOpacity>
+              </View>
+            </View>
 
-          <View style={styles.content}>{children}</View>
+            <View style={styles.content}>{children}</View>
           </Animated.View>
         </KeyboardAvoidingView>
       </Animated.View>
@@ -163,7 +226,7 @@ const styles = StyleSheet.create({
     minHeight: 180,
   },
   grabBar: {
-    width: 40,
+    width: 44,
     height: 5,
     borderRadius: 3,
     alignSelf: "center",
@@ -195,4 +258,3 @@ const styles = StyleSheet.create({
     width: "100%",
   },
 });
-
