@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   Animated,
   Dimensions,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
@@ -39,7 +39,10 @@ import { FolderQuickActionModal, FolderActionTarget } from "../src/components/ui
 import { ItemQuickActionModal, ItemActionTarget } from "../src/components/ui/ItemQuickActionModal";
 import { NeoConfirmModal } from "../src/components/ui/NeoConfirmModal";
 import { NeoDropdownMenuModal } from "../src/components/ui/NeoDropdownMenuModal";
-import { DetectedClipboardBanner } from "../src/components/home/DetectedClipboardBanner";
+import {
+  DetectedClipboardBanner,
+  ClipboardPermissionBanner,
+} from "../src/components/home/DetectedClipboardBanner";
 import { HomeSpeedDialFab } from "../src/components/home/HomeSpeedDialFab";
 import { SaveLinkSheet } from "../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../src/components/sheets/CollectionFormSheet";
@@ -104,9 +107,13 @@ export default function HomeScreen() {
   // System Share Target & Clipboard Auto-Detection
   const {
     detectedClipboard,
+    clipboardStatus,
     dismissDetectedClipboard,
+    dismissClipboardPrompt,
     markUrlProcessed,
     returnToPreviousApp,
+    checkClipboardForUrl,
+    requestClipboardCheck,
   } = useIncomingShare((share) => {
     // If incoming share is from native system SEND intent, auto-open SaveLinkSheet immediately
     if (share.source === "share_intent") {
@@ -115,6 +122,12 @@ export default function HomeScreen() {
       setShowSaveSheet(true);
     }
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      void checkClipboardForUrl();
+    }, [checkClipboardForUrl])
+  );
 
   // Quick Action Modal states on folder long-press
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
@@ -309,7 +322,7 @@ export default function HomeScreen() {
         contentContainerStyle={styles.scrollContent}
       >
         {/* Detected Incoming Link Banner (from Clipboard / Shared App) */}
-        {detectedClipboard && (
+        {detectedClipboard ? (
           <DetectedClipboardBanner
             detected={detectedClipboard}
             isDark={isDark}
@@ -320,7 +333,16 @@ export default function HomeScreen() {
               setShowSaveSheet(true);
             }}
           />
-        )}
+        ) : clipboardStatus !== "idle" ? (
+          <ClipboardPermissionBanner
+            status={clipboardStatus}
+            isDark={isDark}
+            onDismiss={dismissClipboardPrompt}
+            onEnable={() => {
+              void requestClipboardCheck();
+            }}
+          />
+        ) : null}
 
         {/* Hero 2-Line Title */}
         <View style={styles.heroTitleBox}>

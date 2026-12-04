@@ -1,8 +1,11 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Sparkles, X } from "lucide-react-native";
-import { IncomingShareResult } from "../../hooks/useIncomingShare";
+import { Sparkles, X, ClipboardCheck } from "lucide-react-native";
+import {
+  ClipboardDetectionStatus,
+  IncomingShareResult,
+} from "../../hooks/useIncomingShare";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 
 interface DetectedClipboardBannerProps {
@@ -73,6 +76,89 @@ export function DetectedClipboardBanner({
         >
           <Text style={styles.detectedSaveBtnText}>Simpan Link →</Text>
         </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+interface ClipboardPermissionBannerProps {
+  status: Exclude<ClipboardDetectionStatus, "idle">;
+  isDark: boolean;
+  onDismiss: () => void;
+  onEnable: () => void;
+}
+
+export function ClipboardPermissionBanner({
+  status,
+  isDark,
+  onDismiss,
+  onEnable,
+}: ClipboardPermissionBannerProps) {
+  const theme = isDark ? THEME_DARK : THEME_LIGHT;
+
+  const message =
+    status === "denied"
+      ? "Izin clipboard diblokir browser. Aktifkan izin Clipboard di ikon bilah alamat, lalu coba lagi."
+      : status === "insecure_context"
+      ? "Deteksi otomatis browser membutuhkan localhost atau HTTPS. Gunakan ikon tempel di kolom bawah."
+      : "Klik sekali agar Chrome mengizinkan SimpanIn membaca tautan yang baru kamu salin.";
+
+  return (
+    <View
+      style={[
+        styles.detectedBanner,
+        {
+          backgroundColor: theme.surface,
+          borderColor: isDark ? "#4A4640" : "#000000",
+        },
+      ]}
+    >
+      <View style={styles.detectedBannerTop}>
+        <View style={styles.detectedBadge}>
+          <ClipboardCheck size={12} color="#000000" />
+          <Text style={styles.detectedBadgeText}>
+            {status === "denied"
+              ? "IZIN PAPAN KLIP DIBLOKIR"
+              : "AKTIFKAN DETEKSI LINK"}
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={onDismiss}
+          style={styles.detectedDismissBtn}
+          accessibilityLabel="Tutup pemberitahuan"
+        >
+          <X size={16} color={theme.textMuted} />
+        </TouchableOpacity>
+      </View>
+
+      <Text style={[styles.detectedUrlText, { color: theme.textMuted }]}>
+        {message}
+      </Text>
+
+      <View style={styles.detectedBtnRow}>
+        <TouchableOpacity
+          style={styles.detectedDismissTextBtn}
+          onPress={onDismiss}
+        >
+          <Text style={[styles.detectedDismissText, { color: theme.textMuted }]}>
+            Tutup
+          </Text>
+        </TouchableOpacity>
+
+        {status !== "insecure_context" ? (
+          <TouchableOpacity
+            style={styles.detectedSaveBtn}
+            activeOpacity={0.85}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onEnable();
+            }}
+          >
+            <Text style={styles.detectedSaveBtnText}>
+              {status === "denied" ? "Coba Cek Lagi" : "Cek & Izinkan →"}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
     </View>
   );
