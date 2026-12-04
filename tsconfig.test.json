@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/types/**/*.ts",
+    "src/utils/collectionHierarchy.ts",
+    "src/utils/deadlineNumberDetector.ts",
+    "src/utils/metadataParser.ts",
+    "src/utils/syncMerge.ts",
+    "src/utils/__tests__/**/*.test.ts"
+  ]
+}
