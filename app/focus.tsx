@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
 import {
   View,
   Text,
@@ -9,6 +10,7 @@ import {
   PanResponder,
   Easing,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -83,29 +85,48 @@ export default function FocusModeScreen() {
       .filter((i): i is (typeof items)[number] => Boolean(i));
   }, [sessionIds, items]);
 
+  const { width: windowWidth } = useWindowDimensions();
+  const offscreenX = Math.max(420, Math.round(windowWidth * 1.1));
+  const useNative = Platform.OS !== "web";
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [reviewedIds, setReviewedIds] = useState<string[]>([]);
 
   const panX = useRef(new Animated.Value(0)).current;
-  const enterAnim = useRef(new Animated.Value(1)).current;
+  const backRevealAnim = useRef(new Animated.Value(1)).current;
   const isAnimatingRef = useRef(false);
+  const transitionDirRef = useRef<"init" | "next" | "prev">("init");
+  const offscreenXRef = useRef(offscreenX);
   const currentIndexRef = useRef(0);
   const currentItemRef = useRef<(typeof queue)[number] | undefined>(undefined);
+  offscreenXRef.current = offscreenX;
   currentIndexRef.current = currentIndex;
   currentItemRef.current = queue[currentIndex];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    panX.stopAnimation();
+    backRevealAnim.stopAnimation();
     panX.setValue(0);
-    enterAnim.setValue(0);
-    Animated.spring(enterAnim, {
-      toValue: 1,
-      tension: 95,
-      friction: 9,
-      useNativeDriver: Platform.OS !== "web",
-    }).start();
-  }, [currentIndex, panX, enterAnim]);
+    isAnimatingRef.current = false;
 
-  const triggerNext = (direction: -1 | 1 = -1) => {
+    if (transitionDirRef.current === "next" || transitionDirRef.current === "prev") {
+      backRevealAnim.setValue(0);
+      Animated.timing(backRevealAnim, {
+        toValue: 1,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+    } else {
+      backRevealAnim.setValue(1);
+    }
+  }, [currentIndex, panX, backRevealAnim, useNative]);
+
+  useEffect(() => {
+    transitionDirRef.current = "init";
+  }, [currentIndex]);
+
+  const triggerNext = (direction: -1 | 1 = -1, fromSwipe = false) => {
     const activeItem = currentItemRef.current;
     if (isAnimatingRef.current || !activeItem) return;
     isAnimatingRef.current = true;
@@ -115,28 +136,36 @@ export default function FocusModeScreen() {
       setReviewedIds((prev) => [...prev, activeItem.id]);
     }
     Animated.timing(panX, {
-      toValue: direction * 420,
-      duration: 190,
+      toValue: direction * offscreenXRef.current,
+      duration: fromSwipe ? 160 : 210,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== "web",
-    }).start(() => {
+    }).start(({ finished }) => {
+      if (!finished) {
+        isAnimatingRef.current = false;
+        return;
+      }
+      transitionDirRef.current = "next";
       setCurrentIndex((i) => i + 1);
-      isAnimatingRef.current = false;
     });
   };
 
-  const triggerPrev = () => {
+  const triggerPrev = (fromSwipe = false) => {
     if (isAnimatingRef.current || currentIndexRef.current <= 0) return;
     isAnimatingRef.current = true;
     Haptics.selectionAsync();
     Animated.timing(panX, {
-      toValue: 420,
-      duration: 170,
+      toValue: offscreenXRef.current,
+      duration: fromSwipe ? 160 : 210,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== "web",
-    }).start(() => {
+    }).start(({ finished }) => {
+      if (!finished) {
+        isAnimatingRef.current = false;
+        return;
+      }
+      transitionDirRef.current = "prev";
       setCurrentIndex((i) => Math.max(0, i - 1));
-      isAnimatingRef.current = false;
     });
   };
 
@@ -156,17 +185,18 @@ export default function FocusModeScreen() {
       },
       onPanResponderRelease: (_, gesture) => {
         if (gesture.dx < -85 || gesture.vx < -0.55) {
-          triggerNext(-1);
+          triggerNext(-1, true);
         } else if (
           currentIndexRef.current > 0 &&
           (gesture.dx > 85 || gesture.vx > 0.55)
         ) {
-          triggerPrev();
+          triggerPrev(true);
         } else {
           Animated.spring(panX, {
             toValue: 0,
-            tension: 110,
-            friction: 8,
+            tension: 120,
+            friction: 14,
+            overshootClamping: true,
             useNativeDriver: Platform.OS !== "web",
           }).start();
         }
@@ -174,17 +204,24 @@ export default function FocusModeScreen() {
       onPanResponderTerminate: () => {
         Animated.spring(panX, {
           toValue: 0,
-          tension: 110,
-          friction: 8,
+          tension: 120,
+          friction: 14,
+          overshootClamping: true,
           useNativeDriver: Platform.OS !== "web",
         }).start();
       },
     })
   ).current;
 
-  const dragProgress = panX.interpolate({
-    inputRange: [-220, 0, 220],
-    outputRange: [1, 0, 1],
+  const nextPeekProgress = panX.interpolate({
+    inputRange: [-240, 0, 240],
+    outputRange: [1, 0, 0],
+    extrapolate: "clamp",
+  });
+
+  const prevPeekProgress = panX.interpolate({
+    inputRange: [-240, 0, 240],
+    outputRange: [0, 0, 1],
     extrapolate: "clamp",
   });
 
@@ -235,12 +272,17 @@ export default function FocusModeScreen() {
   }
 
   const currentItem = queue[currentIndex];
+  const prevItem = currentIndex > 0 ? queue[currentIndex - 1] : null;
   const nextItem = currentIndex < queue.length - 1 ? queue[currentIndex + 1] : null;
   const collection =
     collections.find((c) => c.id === currentItem.collectionId) || collections[0];
+  const prevCollection = prevItem
+    ? collections.find((c) => c.id === prevItem.collectionId) || collections[0]
+    : null;
   const nextCollection = nextItem
     ? collections.find((c) => c.id === nextItem.collectionId) || collections[0]
     : null;
+  const hasPrev = Boolean(prevItem && prevCollection);
 
   const renderCardBody = (
     item: (typeof queue)[number],
@@ -262,6 +304,7 @@ export default function FocusModeScreen() {
 
         <View style={styles.thumbnailContainer}>
           <LinkThumbnail
+            key={item.id}
             image={item.image}
             tags={item.tags}
             symbolSize="md"
@@ -322,6 +365,7 @@ export default function FocusModeScreen() {
   const handlePrev = () => triggerPrev();
 
   const handleCardPress = () => {
+    if (isAnimatingRef.current) return;
     Haptics.selectionAsync();
     // Navigates directly to Link Detail view matching Reference Image 2
     router.push(`/link/${currentItem.id}`);
@@ -388,25 +432,29 @@ export default function FocusModeScreen() {
             style={[
               styles.stackedCardBack,
               {
-                opacity: dragProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.85, 1],
-                }),
+                opacity: Animated.multiply(
+                  backRevealAnim,
+                  panX.interpolate({
+                    inputRange: [-240, 0, 18],
+                    outputRange: hasPrev ? [1, 0.85, 0] : [1, 0.85, 0.85],
+                    extrapolate: "clamp",
+                  })
+                ),
                 transform: [
                   {
-                    scale: dragProgress.interpolate({
+                    scale: nextPeekProgress.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [0.94, 0.99],
+                      outputRange: [0.94, 1],
                     }),
                   },
                   {
-                    translateY: dragProgress.interpolate({
+                    translateY: nextPeekProgress.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [12, 2],
+                      outputRange: [12, 0],
                     }),
                   },
                   {
-                    rotate: dragProgress.interpolate({
+                    rotate: nextPeekProgress.interpolate({
                       inputRange: [0, 1],
                       outputRange: ["2deg", "0deg"],
                     }),
@@ -415,8 +463,49 @@ export default function FocusModeScreen() {
               },
             ]}
           >
-            <View style={styles.frontCard}>
+            <View style={[styles.frontCard, styles.backCardSurface]}>
               {renderCardBody(nextItem, nextCollection)}
+            </View>
+          </Animated.View>
+        ) : null}
+
+        {/* Previous Card Peek (Rises smoothly when swiping/stepping back) */}
+        {prevItem && prevCollection ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.stackedCardPrev,
+              {
+                opacity: panX.interpolate({
+                  inputRange: [0, 16, 240],
+                  outputRange: [0, 0.85, 1],
+                  extrapolate: "clamp",
+                }),
+                transform: [
+                  {
+                    scale: prevPeekProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.94, 1],
+                    }),
+                  },
+                  {
+                    translateY: prevPeekProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [12, 0],
+                    }),
+                  },
+                  {
+                    rotate: prevPeekProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ["-2deg", "0deg"],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <View style={[styles.frontCard, styles.backCardSurface]}>
+              {renderCardBody(prevItem, prevCollection)}
             </View>
           </Animated.View>
         ) : null}
@@ -427,31 +516,13 @@ export default function FocusModeScreen() {
           style={[
             styles.frontCardAnimatedWrap,
             {
-              opacity: Animated.multiply(
-                enterAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.8, 1],
-                }),
-                panX.interpolate({
-                  inputRange: [-360, 0, 360],
-                  outputRange: [0.45, 1, 0.45],
-                  extrapolate: "clamp",
-                })
-              ),
+              opacity: panX.interpolate({
+                inputRange: [-400, 0, 400],
+                outputRange: [0.35, 1, 0.35],
+                extrapolate: "clamp",
+              }),
               transform: [
                 { translateX: panX },
-                {
-                  translateY: enterAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [14, 0],
-                  }),
-                },
-                {
-                  scale: enterAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.95, 1],
-                  }),
-                },
                 {
                   rotate: panX.interpolate({
                     inputRange: [-240, 0, 240],
@@ -629,9 +700,21 @@ const styles = StyleSheet.create({
     right: 22,
     zIndex: 1,
   },
+  stackedCardPrev: {
+    position: "absolute",
+    left: 22,
+    right: 22,
+    zIndex: 2,
+  },
   frontCardAnimatedWrap: {
     width: "100%",
-    zIndex: 2,
+    zIndex: 3,
+    elevation: 8,
+  },
+  backCardSurface: {
+    zIndex: 1,
+    shadowOpacity: 0.2,
+    elevation: 0,
   },
   frontCard: {
     width: "100%",
