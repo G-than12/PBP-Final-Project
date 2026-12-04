@@ -13,10 +13,13 @@
   },
   "include": [
     "src/types/**/*.ts",
+    "src/utils/backupMerge.ts",
     "src/utils/collectionHierarchy.ts",
     "src/utils/deadlineNumberDetector.ts",
     "src/utils/metadataParser.ts",
+    "src/utils/reminderPlanner.ts",
     "src/utils/syncMerge.ts",
+    "src/utils/thumbnailUrl.ts",
     "src/utils/__tests__/**/*.test.ts"
   ]
 }

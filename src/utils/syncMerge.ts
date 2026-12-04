@@ -11,6 +11,53 @@ import { sanitizeCollectionHierarchy } from "./collectionHierarchy";
 export const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const BASE_RETRY_DELAY_MS = 5000;
 export const MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
+export const AUTO_PULL_COOLDOWN_MS = 3 * 60 * 1000;
+export const AUTO_PULL_FAILURE_COOLDOWN_MS = 60 * 1000;
+
+export function shouldAutoPullCloudSync(params: {
+  isConfigured: boolean;
+  isOnboarded: boolean;
+  cloudSyncEnabled: boolean;
+  isAppActive: boolean;
+  now: number;
+  lastCloudSyncAt?: number | null;
+  lastAutoPullAttemptAt?: number | null;
+  cooldownMs?: number;
+  failureCooldownMs?: number;
+  force?: boolean;
+}): boolean {
+  if (!params.isConfigured || !params.isOnboarded || !params.cloudSyncEnabled) {
+    return false;
+  }
+  if (!params.isAppActive) {
+    return false;
+  }
+  if (params.force) {
+    return true;
+  }
+
+  const cooldownMs = params.cooldownMs ?? AUTO_PULL_COOLDOWN_MS;
+  const failureCooldownMs =
+    params.failureCooldownMs ?? AUTO_PULL_FAILURE_COOLDOWN_MS;
+
+  if (
+    typeof params.lastCloudSyncAt === "number" &&
+    Number.isFinite(params.lastCloudSyncAt) &&
+    params.now - params.lastCloudSyncAt < cooldownMs
+  ) {
+    return false;
+  }
+
+  if (
+    typeof params.lastAutoPullAttemptAt === "number" &&
+    Number.isFinite(params.lastAutoPullAttemptAt) &&
+    params.now - params.lastAutoPullAttemptAt < failureCooldownMs
+  ) {
+    return false;
+  }
+
+  return true;
+}
 
 export interface RemoteCollectionRecord {
   collection: Collection;

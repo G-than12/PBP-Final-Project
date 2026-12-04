@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Collection, PendingSyncMutation, SavedItem, SyncTombstone } from "../../types/models";
 import {
+  AUTO_PULL_COOLDOWN_MS,
+  AUTO_PULL_FAILURE_COOLDOWN_MS,
   BASE_RETRY_DELAY_MS,
   MAX_RETRY_DELAY_MS,
   computeRetryDelayMs,
@@ -16,6 +18,7 @@ import {
   parseTimestampMs,
   pruneTombstones,
   recordTombstone,
+  shouldAutoPullCloudSync,
 } from "../syncMerge";
 
 const SYS_COL: Collection = {
@@ -307,6 +310,86 @@ describe("syncMerge", () => {
       assert.deepEqual(
         pruned.map((t) => t.id),
         ["old_pending", "recent"]
+      );
+    });
+  });
+
+  describe("shouldAutoPullCloudSync", () => {
+    it("blocks auto-pull when disabled, unconfigured, or app is not active", () => {
+      assert.equal(
+        shouldAutoPullCloudSync({
+          isConfigured: false,
+          isOnboarded: true,
+          cloudSyncEnabled: true,
+          isAppActive: true,
+          now: 500_000,
+        }),
+        false
+      );
+      assert.equal(
+        shouldAutoPullCloudSync({
+          isConfigured: true,
+          isOnboarded: true,
+          cloudSyncEnabled: true,
+          isAppActive: false,
+          now: 500_000,
+        }),
+        false
+      );
+    });
+
+    it("enforces sync cooldown and failure cooldown unless forced", () => {
+      const now = 1_000_000;
+      assert.equal(
+        shouldAutoPullCloudSync({
+          isConfigured: true,
+          isOnboarded: true,
+          cloudSyncEnabled: true,
+          isAppActive: true,
+          now,
+          lastCloudSyncAt: null,
+          lastAutoPullAttemptAt: null,
+        }),
+        true
+      );
+
+      assert.equal(
+        shouldAutoPullCloudSync({
+          isConfigured: true,
+          isOnboarded: true,
+          cloudSyncEnabled: true,
+          isAppActive: true,
+          now,
+          lastCloudSyncAt: now - (AUTO_PULL_COOLDOWN_MS - 1000),
+          lastAutoPullAttemptAt: null,
+        }),
+        false
+      );
+
+      assert.equal(
+        shouldAutoPullCloudSync({
+          isConfigured: true,
+          isOnboarded: true,
+          cloudSyncEnabled: true,
+          isAppActive: true,
+          now,
+          lastCloudSyncAt: now - AUTO_PULL_COOLDOWN_MS - 1000,
+          lastAutoPullAttemptAt: now - (AUTO_PULL_FAILURE_COOLDOWN_MS - 1000),
+        }),
+        false
+      );
+
+      assert.equal(
+        shouldAutoPullCloudSync({
+          isConfigured: true,
+          isOnboarded: true,
+          cloudSyncEnabled: true,
+          isAppActive: true,
+          now,
+          lastCloudSyncAt: now - 1000,
+          force: true,
+        }),
+        true
       );
     });
   });
