@@ -393,7 +393,7 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
         set({
           collections: [SYSTEM_COLLECTION],
           items: [],
-          sortOption: "newest",
+          sortOption: "title",
         });
       },
 
@@ -577,6 +577,11 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
       storage: createJSONStorage(() => ssrSafeStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {
+          if (!state.isOnboarded) {
+            state.collections = [SYSTEM_COLLECTION];
+            state.items = [];
+            return;
+          }
           if (state.collections && Array.isArray(state.collections)) {
             state.collections = sanitizeCollectionHierarchy(state.collections).map((c) =>
               (c.id === SYSTEM_COLLECTION.id || c.isSystem) && c.name === "Belum Diurutkan"

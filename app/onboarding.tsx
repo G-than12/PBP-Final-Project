@@ -18,7 +18,6 @@ import {
   ChevronLeft,
   Share2,
   Check,
-  X,
   Sparkles,
   MessageSquare,
   Copy,
@@ -27,6 +26,9 @@ import {
   ShieldCheck,
   Lightbulb,
   RotateCcw,
+  ArrowDown,
+  ArrowLeft,
+  Clock,
 } from "lucide-react-native";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_SM, NEO_SHADOW_LG } from "../src/constants/theme";
@@ -293,6 +295,82 @@ export default function OnboardingScreen() {
     ],
   };
 
+  const renderTopHeader = ({
+    darkSurface = false,
+    showBack = true,
+    onBackPress = prevStep,
+    backAccessibilityLabel,
+    showSkip = true,
+  }: {
+    darkSurface?: boolean;
+    showBack?: boolean;
+    onBackPress?: () => void;
+    backAccessibilityLabel?: string;
+    showSkip?: boolean;
+  } = {}) => {
+    const iconColor = darkSurface ? "#FFFFFF" : theme.text;
+    const badgeBg = darkSurface ? "#2A2724" : isDark ? "#2A2724" : "#FFFFFF";
+    const badgeBorder = darkSurface ? "#4A4640" : isDark ? "#4A4640" : "#000000";
+    const skipColor = darkSurface ? "#C9C4BC" : theme.textMuted;
+
+    return (
+      <View style={styles.onboardTop}>
+        {showBack ? (
+          <TouchableOpacity
+            onPress={onBackPress}
+            style={styles.plainBtn}
+            accessibilityLabel={backAccessibilityLabel}
+          >
+            <ChevronLeft size={24} color={iconColor} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.plainBtn} />
+        )}
+        <View
+          style={[
+            styles.stepBadge,
+            { backgroundColor: badgeBg, borderColor: badgeBorder },
+          ]}
+        >
+          <Text style={[styles.stepBadgeText, { color: iconColor }]}>
+            {step + 1} / 8
+          </Text>
+        </View>
+        {showSkip ? (
+          <TouchableOpacity onPress={skipToFinal}>
+            <Text style={[styles.textBtn, { color: skipColor }]}>Lewati</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.plainBtn} />
+        )}
+      </View>
+    );
+  };
+
+  const renderPaginationDots = () => (
+    <View style={styles.dots}>
+      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+        <TouchableOpacity
+          key={i}
+          onPress={() => goToStep(i)}
+          hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          accessibilityLabel={`Langkah ${i + 1}`}
+        >
+          <View
+            style={[
+              styles.dotItem,
+              { backgroundColor: isDark ? "#4A4640" : "#C9C4BC" },
+              i === step && [
+                styles.dotItemActive,
+                { backgroundColor: isDark ? "#F7CB54" : "#111111" },
+              ],
+            ]}
+          />
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+
   // ==========================================
   // STEP 3: INTERACTIVE DEMO (Instagram Reel)
   // ==========================================
@@ -306,34 +384,14 @@ export default function OnboardingScreen() {
     if (demoStage >= 4) {
       return (
         <SafeAreaView style={[styles.container, styles.demoBg]}>
-          <View style={styles.onboardTop}>
-            <TouchableOpacity
-              onPress={() => {
-                Haptics.selectionAsync();
-                setDemoStage(0);
-              }}
-              style={styles.plainBtn}
-              accessibilityLabel="Ulangi demo"
-            >
-              <ChevronLeft size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <View
-              style={[
-                styles.stepBadge,
-                {
-                  backgroundColor: "#2A2724",
-                  borderColor: "#4A4640",
-                },
-              ]}
-            >
-              <Text style={[styles.stepBadgeText, { color: "#FFFFFF" }]}>
-                {step + 1} / 8
-              </Text>
-            </View>
-            <TouchableOpacity onPress={skipToFinal}>
-              <Text style={[styles.textBtn, { color: "#FFFFFF" }]}>Lewati</Text>
-            </TouchableOpacity>
-          </View>
+          {renderTopHeader({
+            darkSurface: true,
+            onBackPress: () => {
+              Haptics.selectionAsync();
+              setDemoStage(0);
+            },
+            backAccessibilityLabel: "Ulangi demo",
+          })}
 
           <Animated.View style={[styles.demoSuccessContainer, animatedSlideStyle]}>
             <View style={styles.successCircle}>
@@ -349,7 +407,7 @@ export default function OnboardingScreen() {
               style={styles.demoSuccessBtn}
               onPress={nextStep}
             >
-              Lanjutkan →
+              Lanjutkan
             </NeoButton>
             <TouchableOpacity
               style={styles.replayDemoBtn}
@@ -368,35 +426,7 @@ export default function OnboardingScreen() {
 
     return (
       <SafeAreaView style={[styles.container, styles.demoBg]}>
-        {/* Top Header Dark */}
-        <View style={styles.onboardTop}>
-          <TouchableOpacity onPress={prevStep} style={styles.plainBtn}>
-            <ChevronLeft size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View
-            style={[
-              styles.stepBadge,
-              {
-                backgroundColor: "#2A2724",
-                borderColor: "#4A4640",
-              },
-            ]}
-          >
-            <Text style={[styles.stepBadgeText, { color: "#FFFFFF" }]}>
-              {step + 1} / 8
-            </Text>
-          </View>
-          <TouchableOpacity onPress={skipToFinal}>
-            <Text style={[styles.textBtn, { color: "#FFFFFF" }]}>Lewati</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Demo Try Banner */}
-        <View style={styles.tryBanner}>
-          <Text style={styles.tryBannerText}>
-            Coba sekarang · simpan reel ini ke SimpanIn
-          </Text>
-        </View>
+        {renderTopHeader({ darkSurface: true })}
 
         {/* Simulated Reel Card (tetap tampil di belakang sheet agar realistis) */}
         <View style={styles.reel}>
@@ -413,7 +443,8 @@ export default function OnboardingScreen() {
           </View>
 
           <View style={styles.reelTimeBadge}>
-            <Text style={styles.reelTimeBadgeText}>⏱ 15 MENIT</Text>
+            <Clock size={12} color="#FFFFFF" strokeWidth={2.5} />
+            <Text style={styles.reelTimeBadgeText}>15 mnt</Text>
           </View>
 
           <View style={styles.reelCopy}>
@@ -432,7 +463,8 @@ export default function OnboardingScreen() {
               }}
             >
               <View style={styles.shareTooltip}>
-                <Text style={styles.shareTooltipText}>Ketuk Bagikan ↓</Text>
+                <Text style={styles.shareTooltipText}>Ketuk Bagikan</Text>
+                <ArrowDown size={11} color="#000000" strokeWidth={3} />
               </View>
               <Share2 size={22} color="#000000" />
               <Text style={styles.shareDemoText}>Bagikan</Text>
@@ -464,7 +496,7 @@ export default function OnboardingScreen() {
           >
             <View style={styles.sheetHandleBar} />
             <Text style={[styles.fakeSheetTitle, { color: theme.text }]}>
-              Membagikan link
+              Bagikan tautan
             </Text>
             <View style={styles.shareGrid}>
               <View style={styles.shareCol}>
@@ -495,7 +527,8 @@ export default function OnboardingScreen() {
                 }}
               >
                 <View style={styles.highlightTooltip}>
-                  <Text style={styles.highlightTooltipText}>↓ Ketuk SimpanIn</Text>
+                  <ArrowDown size={11} color="#000000" strokeWidth={3} />
+                  <Text style={styles.highlightTooltipText}>Ketuk SimpanIn</Text>
                 </View>
                 <SimpanInMascot small size={34} />
                 <Text style={styles.highlightAppName}>SimpanIn</Text>
@@ -670,7 +703,8 @@ export default function OnboardingScreen() {
                     </View>
                     {isResep && demoStage === 2 && (
                       <View style={styles.folderHintBadge}>
-                        <Text style={styles.folderHintText}>← Pilih ini</Text>
+                        <ArrowLeft size={11} color="#000000" strokeWidth={3} />
+                        <Text style={styles.folderHintText}>Pilih ini</Text>
                       </View>
                     )}
                     {isResep && demoStage >= 3 && (
@@ -692,8 +726,9 @@ export default function OnboardingScreen() {
                     },
                   ]}
                 >
+                  <ArrowDown size={11} color={theme.text} strokeWidth={3} />
                   <Text style={[styles.saveHintText, { color: theme.text }]}>
-                    ↓ Sekarang ketuk Simpan
+                    Sekarang ketuk Simpan
                   </Text>
                 </View>
               )}
@@ -708,7 +743,7 @@ export default function OnboardingScreen() {
                   }
                 }}
               >
-                {demoStage === 3 ? 'Simpan ke "Resep"' : 'Pilih folder "Resep" dulu'}
+                {demoStage === 3 ? "Simpan ke Resep" : "Pilih folder Resep"}
               </NeoButton>
             </View>
           </Animated.View>
@@ -728,7 +763,7 @@ export default function OnboardingScreen() {
         title: "Resep makan malam kilat",
         desc: "5 bahan sayur, 1 wajan, siap dalam 15 menit tanpa cucian menumpuk.",
         image: ONBOARDING_RECIPE_IMG,
-        tag: "# masakan",
+        tag: "#masakan",
       },
       {
         source: "Pinterest",
@@ -736,7 +771,7 @@ export default function OnboardingScreen() {
         title: "Ide sudut baca minimalis di kamar",
         desc: "Kursi kayu hangat, lampu berdiri, dan rak buku untuk sudut santai.",
         image: ONBOARDING_READING_NOOK_IMG,
-        tag: "# interior",
+        tag: "#interior",
       },
       {
         source: "YouTube",
@@ -744,66 +779,25 @@ export default function OnboardingScreen() {
         title: "Rute jalan pagi di Kyoto sebelum ramai",
         desc: "Susuri lorong batu Ninenzaka dan Higashiyama mulai pukul 07.00 pagi.",
         image: ONBOARDING_KYOTO_IMG,
-        tag: "# jepang",
+        tag: "#jepang",
       },
     ];
 
-    if (focusCard >= 3) {
-      return (
-        <SafeAreaView style={[styles.container, styles.focusScreen]}>
-          <View style={styles.focusHead}>
-            <TouchableOpacity
-              onPress={() => {
-                Haptics.selectionAsync();
-                setFocusCard(2);
-              }}
-              style={styles.plainBtn}
-            >
-              <ChevronLeft size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <View
-              style={[
-                styles.stepBadge,
-                { backgroundColor: "#2A2724", borderColor: "#4A4640" },
-              ]}
-            >
-              <Text style={[styles.stepBadgeText, { color: "#FFFFFF" }]}>
-                6 / 8
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.focusCloseBtn}
-              onPress={nextStep}
-            >
-              <X size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.focusCompleteCenter}>
-            <View style={styles.successCircle}>
-              <Check size={44} color="#000000" strokeWidth={3.5} />
-            </View>
-            <Text style={styles.completeTitle}>Semua Simpanan Selesai Ditinjau!</Text>
-            <Text style={styles.completeSub}>Kerja bagus. Daftar bacaanmu kini lebih rapi.</Text>
-            <NeoButton
-              variant="yellow"
-              size="lg"
-              style={{ width: "100%", maxWidth: 300, marginTop: 24 }}
-              onPress={nextStep}
-            >
-              Lanjutkan →
-            </NeoButton>
-          </View>
-        </SafeAreaView>
-      );
-    }
-
-    const item = focusItems[focusCard];
-    const nextFocusItem = focusCard < focusItems.length - 1 ? focusItems[focusCard + 1] : null;
+    const isFocusDone = focusCard >= focusItems.length;
+    const item = !isFocusDone ? focusItems[focusCard] : null;
+    const nextFocusItem =
+      !isFocusDone && focusCard < focusItems.length - 1
+        ? focusItems[focusCard + 1]
+        : null;
 
     const renderFocusCardBody = (cardItem: (typeof focusItems)[number]) => (
       <>
-        <View style={styles.focusVisualBox}>
+        <View
+          style={[
+            styles.focusVisualBox,
+            { borderColor: isDark ? "#3F3C38" : "#000000" },
+          ]}
+        >
           <Image
             source={cardItem.image}
             style={styles.focusVisualImage}
@@ -823,24 +817,25 @@ export default function OnboardingScreen() {
               {cardItem.source}
             </Text>
           </View>
-          <View style={styles.focusCollectionBadge}>
+          <View
+            style={[
+              styles.focusCollectionBadge,
+              { borderColor: isDark ? "#7A6830" : "#000000" },
+            ]}
+          >
             <Text style={styles.focusCollectionText}>{cardItem.collection}</Text>
           </View>
         </View>
 
         <Text
-          style={[
-            styles.focusCardTitle,
-            { color: isDark ? "#FFFFFF" : "#000000" },
-          ]}
+          style={[styles.focusCardTitle, { color: theme.text }]}
+          numberOfLines={2}
         >
           {cardItem.title}
         </Text>
         <Text
-          style={[
-            styles.focusCardDesc,
-            { color: isDark ? "#D1CCC2" : "#555555" },
-          ]}
+          style={[styles.focusCardDesc, { color: theme.textMuted }]}
+          numberOfLines={2}
         >
           {cardItem.desc}
         </Text>
@@ -849,15 +844,10 @@ export default function OnboardingScreen() {
           <View
             style={[
               styles.focusTagBadge,
-              { backgroundColor: isDark ? "#33302C" : "#EEEEEE" },
+              { backgroundColor: isDark ? "#2E2B28" : "#F3EFE7" },
             ]}
           >
-            <Text
-              style={[
-                styles.focusTagText,
-                { color: isDark ? "#FFFFFF" : "#000000" },
-              ]}
-            >
+            <Text style={[styles.focusTagText, { color: theme.text }]}>
               {cardItem.tag}
             </Text>
           </View>
@@ -866,165 +856,224 @@ export default function OnboardingScreen() {
     );
 
     return (
-      <SafeAreaView style={[styles.container, styles.focusScreen]}>
-        <View style={styles.focusHead}>
-          <TouchableOpacity onPress={prevStep} style={styles.plainBtn}>
-            <ChevronLeft size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={styles.focusHeadCenter}>
-            <Text style={styles.focusHeadSmall}>MODE FOKUS · 6 / 8</Text>
-            <Text style={styles.focusHeadCount}>0{focusCard + 1} / 03</Text>
-          </View>
-          <TouchableOpacity
-            style={styles.focusCloseBtn}
-            onPress={nextStep}
-            accessibilityLabel="Lewati simulasi fokus"
-          >
-            <X size={18} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+        {renderTopHeader()}
 
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.focusScrollContent}
+          contentContainerStyle={styles.regularScrollContent}
         >
-          {/* 3 Progress Bars */}
-          <View style={styles.progressBars}>
-            {[0, 1, 2].map((i) => (
-              <View
-                key={i}
-                style={[
-                  styles.progressBarSeg,
-                  i <= focusCard && styles.progressBarSegDone,
-                ]}
-              />
-            ))}
-          </View>
+          <Animated.View style={[styles.regularAnimatedBody, animatedSlideStyle]}>
+            {/* Copy / Headings */}
+            <View style={styles.onboardCopy}>
+              <Text style={[styles.headlineTitle, { color: theme.text }]}>
+                Fokus satu per satu.
+              </Text>
+              <Text style={[styles.headlineSub, { color: theme.textSecondary }]}>
+                Buka yang penting, rapikan sisanya.
+              </Text>
+            </View>
 
-          {/* Neobrutalist Stacked & Swipeable Focus Card */}
-          <View style={styles.focusDeckWrapper}>
-            {nextFocusItem && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.focusStackedBack,
-                  {
-                    opacity: focusDragProgress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.85, 1],
-                    }),
-                    transform: [
-                      {
-                        scale: focusDragProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.94, 0.99],
-                        }),
-                      },
-                      {
-                        translateY: focusDragProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [12, 2],
-                        }),
-                      },
-                      {
-                        rotate: focusDragProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ["2.5deg", "-0.5deg"],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
+            {/* Focus Mode Interactive Showcase */}
+            <View style={styles.focusStageSection}>
+              {isFocusDone ? (
                 <View
                   style={[
-                    styles.focusCard,
+                    styles.focusDoneCard,
                     {
-                      backgroundColor: isDark ? "#242220" : "#FFFFFF",
+                      backgroundColor: theme.card,
                       borderColor: isDark ? "#4A4640" : "#000000",
                     },
                   ]}
                 >
-                  {renderFocusCardBody(nextFocusItem)}
+                  <View style={styles.focusDoneCircle}>
+                    <Check size={34} color="#000000" strokeWidth={3.5} />
+                  </View>
+                  <Text style={[styles.focusDoneTitle, { color: theme.text }]}>
+                    Semua kartu ditinjau
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.focusReplayLink}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setFocusCard(0);
+                    }}
+                  >
+                    <RotateCcw size={14} color={theme.textMuted} />
+                    <Text
+                      style={[styles.focusReplayText, { color: theme.textMuted }]}
+                    >
+                      Ulangi
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-              </Animated.View>
-            )}
+              ) : (
+                <>
+                  <View style={styles.focusProgressRow}>
+                    <View style={styles.progressBars}>
+                      {[0, 1, 2].map((i) => (
+                        <View
+                          key={i}
+                          style={[
+                            styles.progressBarSeg,
+                            {
+                              backgroundColor: isDark ? "#2E2B28" : "#E5DFD3",
+                              borderColor: "transparent",
+                            },
+                            i <= focusCard && [
+                              styles.progressBarSegDone,
+                              {
+                                borderColor: isDark ? "#7A6830" : "#000000",
+                              },
+                            ],
+                          ]}
+                        />
+                      ))}
+                    </View>
+                    <View
+                      style={[
+                        styles.focusCountPill,
+                        {
+                          backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
+                          borderColor: isDark ? "#4A4640" : "#000000",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.focusCountText, { color: theme.text }]}
+                      >
+                        {focusCard + 1}/3
+                      </Text>
+                    </View>
+                  </View>
 
-            <Animated.View
-              {...focusPanResponder.panHandlers}
-              style={{
-                width: "100%",
-                zIndex: 2,
-                opacity: Animated.multiply(
-                  focusAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.82, 1],
-                  }),
-                  focusPanX.interpolate({
-                    inputRange: [-360, 0, 360],
-                    outputRange: [0.45, 1, 0.45],
-                    extrapolate: "clamp",
-                  })
-                ),
-                transform: [
-                  { translateX: focusPanX },
-                  {
-                    translateY: focusAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [14, 0],
-                    }),
-                  },
-                  {
-                    scale: focusAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.95, 1],
-                    }),
-                  },
-                  {
-                    rotate: focusPanX.interpolate({
-                      inputRange: [-220, 0, 220],
-                      outputRange: ["-9deg", "-1deg", "8deg"],
-                      extrapolate: "clamp",
-                    }),
-                  },
-                ],
-              }}
-            >
-              <TouchableOpacity
-                style={[
-                  styles.focusCard,
-                  {
-                    backgroundColor: isDark ? "#242220" : "#FFFFFF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                activeOpacity={0.92}
-                onPress={() => advanceFocusCard(-1)}
-              >
-                {renderFocusCardBody(item)}
-              </TouchableOpacity>
-            </Animated.View>
-          </View>
+                  <View style={styles.focusDeckWrapper}>
+                    {nextFocusItem && (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.focusStackedBack,
+                          {
+                            opacity: focusDragProgress.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0.88, 1],
+                            }),
+                            transform: [
+                              {
+                                scale: focusDragProgress.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0.95, 0.99],
+                                }),
+                              },
+                              {
+                                translateY: focusDragProgress.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [10, 2],
+                                }),
+                              },
+                              {
+                                rotate: focusDragProgress.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: ["2deg", "0deg"],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.focusCard,
+                            {
+                              backgroundColor: theme.card,
+                              borderColor: isDark ? "#4A4640" : "#000000",
+                            },
+                          ]}
+                        >
+                          {renderFocusCardBody(nextFocusItem)}
+                        </View>
+                      </Animated.View>
+                    )}
 
-          <View style={styles.focusHelpArea}>
-            <Text style={styles.focusHelpDesc}>
-              Mode Fokus membantumu meninjau simpanan satu per satu—buka yang penting, rapikan sisanya.
-            </Text>
-            <Text style={styles.focusHelpAction}>
-              {focusCard === 2
-                ? "Geser atau ketuk kartu untuk selesai →"
-                : "Geser atau ketuk kartu untuk lanjut →"}
-            </Text>
-            <NeoButton
-              variant="yellow"
-              size="md"
-              style={{ marginTop: 14, width: "100%" }}
-              onPress={() => advanceFocusCard(-1)}
-            >
-              {focusCard === 2 ? "Selesai Meninjau" : "Lanjut Kartu Berikutnya"}
-            </NeoButton>
-          </View>
+                    {item && (
+                      <Animated.View
+                        {...focusPanResponder.panHandlers}
+                        style={{
+                          width: "100%",
+                          zIndex: 2,
+                          opacity: Animated.multiply(
+                            focusAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0.85, 1],
+                            }),
+                            focusPanX.interpolate({
+                              inputRange: [-360, 0, 360],
+                              outputRange: [0.45, 1, 0.45],
+                              extrapolate: "clamp",
+                            })
+                          ),
+                          transform: [
+                            { translateX: focusPanX },
+                            {
+                              translateY: focusAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [12, 0],
+                              }),
+                            },
+                            {
+                              scale: focusAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.96, 1],
+                              }),
+                            },
+                            {
+                              rotate: focusPanX.interpolate({
+                                inputRange: [-220, 0, 220],
+                                outputRange: ["-8deg", "-1deg", "8deg"],
+                                extrapolate: "clamp",
+                              }),
+                            },
+                          ],
+                        }}
+                      >
+                        <TouchableOpacity
+                          style={[
+                            styles.focusCard,
+                            {
+                              backgroundColor: theme.card,
+                              borderColor: isDark ? "#4A4640" : "#000000",
+                            },
+                          ]}
+                          activeOpacity={0.94}
+                          onPress={() => advanceFocusCard(-1)}
+                        >
+                          {renderFocusCardBody(item)}
+                        </TouchableOpacity>
+                      </Animated.View>
+                    )}
+                  </View>
+                </>
+              )}
+            </View>
+          </Animated.View>
         </ScrollView>
+
+        {/* Bottom Action Area — seragam dengan seluruh onboarding */}
+        <View style={styles.onboardBottom}>
+          <NeoButton
+            variant="primary"
+            size="lg"
+            onPress={() => (isFocusDone ? nextStep() : advanceFocusCard(-1))}
+          >
+            {isFocusDone
+              ? "Lanjutkan"
+              : focusCard === focusItems.length - 1
+              ? "Selesai Meninjau"
+              : "Kartu Berikutnya"}
+          </NeoButton>
+
+          {renderPaginationDots()}
+        </View>
       </SafeAreaView>
     );
   }
@@ -1049,38 +1098,20 @@ export default function OnboardingScreen() {
       {
         icon: <Sparkles size={20} color="#000000" strokeWidth={2.4} />,
         bg: "#FFD180",
-        title: "Mode Fokus & Tinjauan Santai",
+        title: "Mode Fokus",
         desc: "Tinjau link satu per satu agar konten dan inspirasi penting tidak sekadar menumpuk.",
       },
       {
         icon: <ShieldCheck size={20} color="#000000" strokeWidth={2.4} />,
         bg: "#B5D5F5",
-        title: "Local-First & Siap Sinkronisasi",
-        desc: "Data tersimpan aman secara lokal di perangkatmu terlebih dahulu, bebas pelacak, dan siap dicadangkan atau disinkronkan.",
+        title: "Tersimpan Aman di Perangkat",
+        desc: "Data tersimpan langsung di perangkatmu, bebas pelacak, dan siap dicadangkan atau disinkronkan.",
       },
     ];
 
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-        <View style={styles.onboardTop}>
-          <TouchableOpacity onPress={prevStep} style={styles.plainBtn}>
-            <ChevronLeft size={24} color={theme.text} />
-          </TouchableOpacity>
-          <View
-            style={[
-              styles.stepBadge,
-              {
-                backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
-                borderColor: isDark ? "#4A4640" : "#000000",
-              },
-            ]}
-          >
-            <Text style={[styles.stepBadgeText, { color: theme.text }]}>
-              8 / 8
-            </Text>
-          </View>
-          <View style={styles.plainBtn} />
-        </View>
+        {renderTopHeader({ showSkip: false })}
 
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -1089,7 +1120,7 @@ export default function OnboardingScreen() {
           <Animated.View style={[styles.readyCenter, animatedSlideStyle]}>
             <SimpanInMascot size={60} />
             <Text style={[styles.readyTitle, { color: theme.text }]}>
-              Semua Siap, Waktunya Rapi!
+              Semua siap!
             </Text>
             <Text style={[styles.readySub, { color: theme.textSecondary }]}>
               Satu tempat terpusat untuk semua link, artikel, dan inspirasi pentingmu. Selamat tinggal tumpukan tab dan screenshot.
@@ -1170,24 +1201,10 @@ export default function OnboardingScreen() {
                 }, 300);
               }}
             >
-              {isProcessing ? "Menyiapkan SimpanIn..." : "Mulai Gunakan SimpanIn →"}
+              {isProcessing ? "Menyiapkan SimpanIn..." : "Mulai Gunakan SimpanIn"}
             </NeoButton>
 
-            <View style={styles.dots}>
-              {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.dotItem,
-                    { backgroundColor: isDark ? "#4A4640" : "#C9C4BC" },
-                    i === step && [
-                      styles.dotItemActive,
-                      { backgroundColor: isDark ? "#F7CB54" : "#111111" },
-                    ],
-                  ]}
-                />
-              ))}
-            </View>
+            {renderPaginationDots()}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -1201,27 +1218,27 @@ export default function OnboardingScreen() {
     {
       title: "Disimpan, tapi jarang dibuka?",
       sub: 'Link menumpuk di mana-mana, screenshot tenggelam di galeri, dan tab browser dibiarkan terbuka untuk "nanti".',
-      cta: "Ada cara yang lebih rapi →",
+      cta: "Ada cara yang lebih rapi",
       art: "unopened",
     },
     {
       title: "Kamu menyimpannya.",
       highlight: "Lalu hilang.",
       sub: "Saat benar-benar butuh referensinya, kamu lupa dulu menyimpannya di aplikasi mana.",
-      cta: "Sering mengalaminya →",
+      cta: "Sering mengalaminya",
       art: "scattered",
     },
     {
       title: "Kenalkan, SimpanIn.",
       sub: "Satu rumah untuk semua tautan pentingmu. Simpan sekali, temukan lagi dalam hitungan detik.",
-      cta: "Lihat cara kerjanya →",
+      cta: "Lihat cara kerjanya",
       art: "meet",
     },
     {}, // Step 3
     {
       title: "Semudah itu. Langsung tersimpan.",
       sub: "Judul, foto sampul, dan sumber link langsung tersimpan rapi ke folder pilihanmu.",
-      cta: "Lanjut ke fitur berikutnya →",
+      cta: "Lanjut ke fitur berikutnya",
       art: "preview",
     },
     {}, // Step 5
@@ -1238,32 +1255,7 @@ export default function OnboardingScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* Top Header */}
-      <View style={styles.onboardTop}>
-        {step > 0 ? (
-          <TouchableOpacity onPress={prevStep} style={styles.plainBtn}>
-            <ChevronLeft size={24} color={theme.text} />
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.plainBtn} />
-        )}
-        <View
-          style={[
-            styles.stepBadge,
-            {
-              backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <Text style={[styles.stepBadgeText, { color: theme.text }]}>
-            {step + 1} / 8
-          </Text>
-        </View>
-        <TouchableOpacity onPress={skipToFinal}>
-          <Text style={[styles.textBtn, { color: theme.text }]}>Lewati</Text>
-        </TouchableOpacity>
-      </View>
+      {renderTopHeader({ showBack: step > 0 })}
 
       <ScrollView
         {...slidePanResponder.panHandlers}
@@ -1491,7 +1483,8 @@ export default function OnboardingScreen() {
                         resizeMode="cover"
                       />
                       <View style={styles.thumbTimeChip}>
-                        <Text style={styles.thumbTimeChipText}>15'</Text>
+                        <Clock size={11} color="#FFFFFF" strokeWidth={2.5} />
+                        <Text style={styles.thumbTimeChipText}>15 mnt</Text>
                       </View>
                     </View>
                     <View style={styles.previewSourceRow}>
@@ -1512,15 +1505,16 @@ export default function OnboardingScreen() {
 
                   <Animated.View
                     style={[
-                      styles.previewSheetPill,
+                      styles.previewMascotPos,
                       {
-                        borderColor: isDark ? "#4A4640" : "#000000",
-                        transform: [{ translateY: ambientFloatY }],
+                        transform: [
+                          { rotate: "8deg" },
+                          { translateY: ambientFloatY },
+                        ],
                       },
                     ]}
                   >
-                    <SimpanInMascot small size={26} />
-                    <Check size={17} color="#000000" strokeWidth={3} />
+                    <SimpanInMascot size={62} />
                   </Animated.View>
                 </View>
               </View>
@@ -1610,28 +1604,7 @@ export default function OnboardingScreen() {
           {slide.cta}
         </NeoButton>
 
-        {/* Neobrutalist Dots */}
-        <View style={styles.dots}>
-          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <TouchableOpacity
-              key={i}
-              onPress={() => goToStep(i)}
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-              accessibilityLabel={`Langkah ${i + 1}`}
-            >
-              <View
-                style={[
-                  styles.dotItem,
-                  { backgroundColor: isDark ? "#4A4640" : "#C9C4BC" },
-                  i === step && [
-                    styles.dotItemActive,
-                    { backgroundColor: isDark ? "#F7CB54" : "#111111" },
-                  ],
-                ]}
-              />
-            </TouchableOpacity>
-          ))}
-        </View>
+        {renderPaginationDots()}
       </View>
     </SafeAreaView>
   );
@@ -1656,11 +1629,11 @@ const styles = StyleSheet.create({
   stepBadge: {
     borderWidth: 2,
     borderColor: "#000000",
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 5,
     backgroundColor: "#FFFFFF",
     ...NEO_SHADOW_SM,
-    borderRadius: 6,
+    borderRadius: 999,
   },
   stepBadgeText: {
     fontSize: 12,
@@ -1668,10 +1641,9 @@ const styles = StyleSheet.create({
     color: "#000000",
   },
   textBtn: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#000000",
-    textDecorationLine: "underline",
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#666158",
   },
   regularScrollContent: {
     flexGrow: 1,
@@ -1814,12 +1786,15 @@ const styles = StyleSheet.create({
   },
   thumbTimeChip: {
     position: "absolute",
-    bottom: 6,
-    right: 6,
+    bottom: 8,
+    right: 8,
     backgroundColor: "rgba(0,0,0,0.75)",
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   thumbTimeChipText: {
     color: "#FFFFFF",
@@ -2060,20 +2035,11 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     color: "#000000",
   },
-  previewSheetPill: {
+  previewMascotPos: {
     position: "absolute",
-    bottom: -12,
-    right: -12,
-    backgroundColor: "#F7CB54",
-    borderWidth: 2,
-    borderColor: "#000000",
-    ...NEO_SHADOW_SM,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 12,
+    bottom: -22,
+    right: -18,
+    zIndex: 10,
   },
 
   // LOCKSCREEN ART
@@ -2142,35 +2108,15 @@ const styles = StyleSheet.create({
   demoBg: {
     backgroundColor: "#171717",
   },
-  tryBanner: {
-    marginHorizontal: 18,
-    marginVertical: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    backgroundColor: "#F7CB54",
-    borderWidth: 2,
-    borderColor: "#000000",
-    shadowColor: "#FFFFFF",
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 3,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-  tryBannerText: {
-    fontSize: 12,
-    fontWeight: "900",
-    color: "#111111",
-  },
   reel: {
     flex: 1,
     marginHorizontal: 18,
+    marginTop: 6,
     marginBottom: 18,
     backgroundColor: "#E76C41",
     borderWidth: 2,
-    borderColor: "#FFFFFF",
-    borderRadius: 18,
+    borderColor: "rgba(255, 255, 255, 0.16)",
+    borderRadius: 20,
     position: "relative",
     overflow: "hidden",
   },
@@ -2214,10 +2160,13 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 14,
     right: 14,
-    backgroundColor: "rgba(0,0,0,0.52)",
+    backgroundColor: "rgba(0,0,0,0.55)",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     zIndex: 2,
   },
   reelTimeBadgeText: {
@@ -2286,11 +2235,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7CB54",
     borderWidth: 2,
     borderColor: "#000000",
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
-    width: 110,
+    borderRadius: 999,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
   },
   shareTooltipText: {
     fontSize: 10,
@@ -2376,11 +2327,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7CB54",
     borderWidth: 1.5,
     borderColor: "#000000",
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
-    width: 114,
+    borderRadius: 999,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
     zIndex: 10,
   },
   highlightTooltipText: {
@@ -2482,9 +2435,12 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7CB54",
     borderWidth: 1.5,
     borderColor: "#000000",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   folderHintText: {
     fontSize: 10,
@@ -2497,14 +2453,17 @@ const styles = StyleSheet.create({
   },
   saveHintTooltip: {
     position: "absolute",
-    top: -34,
+    top: -36,
     alignSelf: "center",
     backgroundColor: "#FFFFFF",
     borderWidth: 2,
     borderColor: "#000000",
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     zIndex: 10,
   },
   saveHintText: {
@@ -2563,79 +2522,50 @@ const styles = StyleSheet.create({
   // ------------------------------------------
   // STEP 5: FOCUS MODE STYLES
   // ------------------------------------------
-  focusScreen: {
-    backgroundColor: "#121212",
-  },
-  focusCompleteCenter: {
+  focusStageSection: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
+    paddingVertical: 10,
+    gap: 14,
   },
-  completeTitle: {
-    fontSize: 26,
-    fontWeight: "900",
-    color: "#FFFFFF",
-    marginTop: 18,
-    textAlign: "center",
-  },
-  completeSub: {
-    fontSize: 14,
-    color: "#AAAAAA",
-    marginTop: 6,
-    textAlign: "center",
-  },
-  focusHead: {
-    height: 52,
+  focusProgressRow: {
+    width: "100%",
+    maxWidth: 324,
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 18,
-  },
-  focusHeadCenter: {
-    alignItems: "center",
-  },
-  focusHeadSmall: {
-    color: "#F7CB54",
-    fontSize: 10.5,
-    fontWeight: "900",
-    letterSpacing: 1,
-  },
-  focusHeadCount: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "900",
-    marginTop: 2,
-  },
-  focusCloseBtn: {
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
-    padding: 6,
-    borderRadius: 8,
-  },
-  focusScrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 18,
-    paddingBottom: 20,
-    justifyContent: "space-between",
+    gap: 10,
   },
   progressBars: {
+    flex: 1,
     flexDirection: "row",
     gap: 6,
-    marginVertical: 14,
   },
   progressBarSeg: {
     flex: 1,
-    height: 5,
-    backgroundColor: "#444444",
-    borderRadius: 3,
+    height: 7,
+    backgroundColor: "#E5DFD3",
+    borderRadius: 999,
+    borderWidth: 1.5,
   },
   progressBarSegDone: {
     backgroundColor: "#F7CB54",
   },
+  focusCountPill: {
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  focusCountText: {
+    fontSize: 11,
+    fontWeight: "900",
+  },
   focusDeckWrapper: {
     position: "relative",
     width: "100%",
+    maxWidth: 324,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -2648,24 +2578,21 @@ const styles = StyleSheet.create({
   },
   focusCard: {
     backgroundColor: "#FFFFFF",
-    borderWidth: 2.5,
+    borderWidth: 2,
     borderColor: "#000000",
-    borderRadius: 16,
-    padding: 16,
-    shadowColor: "#F7CB54",
-    shadowOffset: { width: 7, height: 7 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 8,
+    borderRadius: 18,
+    padding: 14,
+    minHeight: 316,
+    ...NEO_SHADOW_LG,
   },
   focusVisualBox: {
-    height: 185,
+    height: 148,
     borderRadius: 12,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: "#000000",
     overflow: "hidden",
     backgroundColor: "#22201E",
-    marginBottom: 14,
+    marginBottom: 12,
   },
   focusVisualImage: {
     width: "100%",
@@ -2675,7 +2602,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 8,
+    marginBottom: 6,
   },
   focusSourceRow: {
     flexDirection: "row",
@@ -2693,7 +2620,7 @@ const styles = StyleSheet.create({
     borderColor: "#000000",
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 4,
+    borderRadius: 6,
   },
   focusCollectionText: {
     fontSize: 11,
@@ -2701,11 +2628,11 @@ const styles = StyleSheet.create({
     color: "#000000",
   },
   focusCardTitle: {
-    fontSize: 19,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: "900",
     color: "#000000",
-    marginBottom: 6,
+    marginBottom: 5,
   },
   focusCardDesc: {
     fontSize: 12.5,
@@ -2714,34 +2641,56 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   focusTagBadge: {
-    backgroundColor: "#EEEEEE",
+    backgroundColor: "#F3EFE7",
     alignSelf: "flex-start",
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 6,
   },
   focusTagText: {
     fontSize: 11,
     fontWeight: "800",
     color: "#000000",
   },
-  focusHelpArea: {
-    paddingTop: 20,
-    paddingBottom: 12,
+  focusDoneCard: {
+    width: "100%",
+    maxWidth: 300,
+    borderWidth: 2,
+    borderRadius: 18,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
     alignItems: "center",
+    ...NEO_SHADOW_LG,
+    gap: 10,
   },
-  focusHelpDesc: {
-    color: "#AAAAAA",
-    fontSize: 12,
-    textAlign: "center",
-    lineHeight: 17,
+  focusDoneCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: "#A6E3D1",
+    borderWidth: 2.5,
+    borderColor: "#000000",
+    ...NEO_SHADOW_SM,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 4,
   },
-  focusHelpAction: {
-    color: "#F7CB54",
-    fontSize: 12,
-    fontWeight: "800",
-    marginTop: 10,
+  focusDoneTitle: {
+    fontSize: 20,
+    fontWeight: "900",
     textAlign: "center",
+  },
+  focusReplayLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginTop: 2,
+  },
+  focusReplayText: {
+    fontSize: 13,
+    fontWeight: "700",
   },
 
   // ------------------------------------------
