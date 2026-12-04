@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import { useShareIntent } from "expo-share-intent";
 import {
   extractFirstUrl,
+  findDuplicateItemByUrl,
   isFetchableUrl,
   normalizeUrl,
   parseUrlMetadata,
@@ -28,6 +29,9 @@ export function useIncomingShare(onAutoTriggerShare?: (share: IncomingShareResul
   itemsRef.current = items;
 
   const isUrlAlreadySaved = useCallback((candidateUrl: string) => {
+    if (findDuplicateItemByUrl(itemsRef.current, candidateUrl)) {
+      return true;
+    }
     const normalizedCandidate = normalizeUrl(candidateUrl);
     return itemsRef.current.some(
       (item) =>

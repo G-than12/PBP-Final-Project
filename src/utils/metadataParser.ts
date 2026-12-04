@@ -103,6 +103,129 @@ export function isFetchableUrl(rawInput: string): boolean {
   }
 }
 
+const TRACKING_QUERY_PARAM_KEYS = new Set([
+  "igsh",
+  "igshid",
+  "fbclid",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "dclid",
+  "msclkid",
+  "mc_cid",
+  "mc_eid",
+  "si",
+  "is_from_webapp",
+  "sender_device",
+  "tt_from",
+  "_t",
+  "_r",
+  "ref_src",
+  "ref_url",
+]);
+
+function isTrackingQueryParam(key: string): boolean {
+  const lower = key.toLowerCase();
+  return lower.startsWith("utm_") || TRACKING_QUERY_PARAM_KEYS.has(lower);
+}
+
+/**
+ * Canonicalizes a URL for duplicate detection:
+ * - Returns "" unless the URL has a valid host
+ * - Unifies http/https, lowercases host, strips leading "www."
+ * - Normalizes common aliases (youtu.be -> youtube.com/watch, m.youtube.com -> youtube.com, twitter.com -> x.com)
+ * - Strips known share/tracking query params (utm_*, igsh, fbclid, si, etc.) and sorts remaining params
+ * - Trims trailing slashes and ignores empty or text-fragment hashes
+ */
+export function canonicalizeUrlForComparison(rawInput: string): string {
+  const candidate = normalizeUrl(rawInput);
+  if (!candidate || !isFetchableUrl(candidate)) return "";
+
+  try {
+    const parsed = new URL(candidate);
+    let host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    let pathname = parsed.pathname.replace(/\/+$/, "");
+    const params = new URLSearchParams(parsed.search);
+
+    if (
+      host === "youtu.be" &&
+      pathname.length > 1 &&
+      !pathname.slice(1).includes("/")
+    ) {
+      const videoId = pathname.slice(1);
+      host = "youtube.com";
+      pathname = "/watch";
+      if (!params.has("v")) {
+        params.set("v", videoId);
+      }
+    } else if (host === "m.youtube.com") {
+      host = "youtube.com";
+    } else if (host === "twitter.com" || host === "mobile.twitter.com") {
+      host = "x.com";
+    }
+
+    const keptEntries: [string, string][] = [];
+    params.forEach((value, key) => {
+      if (!isTrackingQueryParam(key)) {
+        keptEntries.push([key, value]);
+      }
+    });
+    keptEntries.sort((a, b) => {
+      if (a[0] !== b[0]) return a[0].localeCompare(b[0]);
+      return a[1].localeCompare(b[1]);
+    });
+
+    const cleanedParams = new URLSearchParams();
+    for (const [k, v] of keptEntries) {
+      cleanedParams.append(k, v);
+    }
+    const queryString = cleanedParams.toString();
+
+    const port =
+      parsed.port && parsed.port !== "80" && parsed.port !== "443"
+        ? `:${parsed.port}`
+        : "";
+
+    const rawHash = parsed.hash || "";
+    const hash =
+      rawHash && rawHash !== "#" && !rawHash.startsWith("#:~:") ? rawHash : "";
+
+    return `https://${host}${port}${pathname}${queryString ? `?${queryString}` : ""}${hash}`;
+  } catch {
+    return candidate.trim().replace(/\/+$/, "").toLowerCase();
+  }
+}
+
+/**
+ * Finds the first existing saved item matching `candidateUrl` canonically.
+ */
+export function findDuplicateItemByUrl<T extends { url: string }>(
+  items: readonly T[],
+  candidateUrl: string
+): T | null {
+  if (!isFetchableUrl(candidateUrl)) return null;
+  const canonicalCandidate = canonicalizeUrlForComparison(candidateUrl);
+  const normalizedCandidate = normalizeUrl(candidateUrl).trim().toLowerCase();
+
+  for (const item of items) {
+    if (
+      canonicalCandidate &&
+      canonicalizeUrlForComparison(item.url) === canonicalCandidate
+    ) {
+      return item;
+    }
+    const normalizedItem = normalizeUrl(item.url).trim().toLowerCase();
+    if (
+      normalizedCandidate &&
+      normalizedItem &&
+      normalizedItem === normalizedCandidate
+    ) {
+      return item;
+    }
+  }
+  return null;
+}
+
 export function extractDomain(url: string): string {
   try {
     const clean = normalizeUrl(url);
@@ -803,9 +926,10 @@ export function cleanPlatformMetadata(
   raw: { title?: string; description?: string; image?: string; author?: string; tags?: string[] }
 ): { title?: string; description?: string; image?: string; author?: string; tags?: string[] } {
   let title = raw.title?.trim();
+  const rawDescStripped = raw.description ? stripSocialPlatformWrappers(raw.description) : undefined;
   let description = raw.description ? preserveFormattingDescription(raw.description) : undefined;
   const image = raw.image?.trim();
-  let author = raw.author?.trim();
+  let author = raw.author?.trim() || rawDescStripped?.author;
   let tags = raw.tags ? [...raw.tags] : [];
 
   if (platform === "Instagram") {

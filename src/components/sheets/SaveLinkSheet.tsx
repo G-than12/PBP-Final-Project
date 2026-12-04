@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   Platform,
   ActivityIndicator,
 } from "react-native";
+import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import {
@@ -19,6 +20,8 @@ import {
   Pin,
   Calendar,
   Clock,
+  AlertTriangle,
+  ExternalLink,
 } from "lucide-react-native";
 import { Collection } from "../../types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
@@ -26,6 +29,7 @@ import { useSimpanInStore } from "../../store/useSimpanInStore";
 import {
   extractFirstUrl,
   fetchUrlMetadata,
+  findDuplicateItemByUrl,
   isFetchableUrl,
   normalizeUrl,
   parseUrlMetadata,
@@ -77,10 +81,12 @@ export function SaveLinkSheet({
   onSave,
   onRequestCreateCollection,
 }: SaveLinkSheetProps) {
+  const router = useRouter();
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const autoExtractMetadata = useSimpanInStore(
     (state) => state.settings.autoExtractMetadata
   );
+  const items = useSimpanInStore((state) => state.items);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
   const [url, setUrl] = useState(initialUrl);
@@ -98,12 +104,19 @@ export function SaveLinkSheet({
   const [detectedPlatform, setDetectedPlatform] = useState("Web");
   const [isFetchingMeta, setIsFetchingMeta] = useState(false);
   const [metaNotice, setMetaNotice] = useState<string | null>(null);
+  const [showDuplicateConfirm, setShowDuplicateConfirm] = useState(false);
 
   // Deadline & Smart Reminder State
   const [deadline, setDeadline] = useState<number | null>(null);
   const [reminderTiming, setReminderTiming] = useState<"h3" | "h1" | "h0" | "custom">("h1");
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
-  const [detectedDeadline, setDetectedDeadline] = useState<ReturnType<typeof detectDeadlineFromText>>(null);
+
+  const detectedDeadline = useMemo(() => {
+    if (deadline) return null;
+    const combined = `${title}\n${description}\n${notes}\n${url}`.trim();
+    if (combined.length < 3) return null;
+    return detectDeadlineFromText(combined);
+  }, [deadline, title, description, notes, url]);
 
   const isTitleManualRef = useRef(false);
   const isDescManualRef = useRef(false);
@@ -111,6 +124,8 @@ export function SaveLinkSheet({
   const isTagsManualRef = useRef(false);
   const fetchRequestIdRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const clearPendingFetch = () => {
     if (debounceTimerRef.current) {
@@ -148,12 +163,6 @@ export function SaveLinkSheet({
         setTags(meta.suggestedTags);
       }
       setMetaNotice(meta.notice || null);
-
-      // Auto-detect deadline from meta title/description
-      const detected = detectDeadlineFromText(`${meta.title} ${meta.description}`);
-      if (detected) {
-        setDetectedDeadline(detected);
-      }
     } catch {
       if (reqId !== fetchRequestIdRef.current) return;
       setMetaNotice("Gagal mengambil pratinjau tautan otomatis.");
@@ -166,6 +175,7 @@ export function SaveLinkSheet({
 
   const handleUrlChange = (newUrl: string, immediate = false) => {
     setUrl(newUrl);
+    setShowDuplicateConfirm(false);
     clearPendingFetch();
 
     const trimmed = newUrl.trim();
@@ -185,14 +195,6 @@ export function SaveLinkSheet({
     }
     if (!isTagsManualRef.current && parsed.suggestedTags.length > 0) {
       setTags(parsed.suggestedTags);
-    }
-
-    // Auto-detect deadline from inferred info or raw URL
-    const detected = detectDeadlineFromText(
-      `${parsed.inferredTitle} ${parsed.inferredDescription} ${trimmed}`
-    );
-    if (detected) {
-      setDetectedDeadline(detected);
     }
 
     if (autoExtractMetadata && isFetchableUrl(trimmed)) {
@@ -221,10 +223,10 @@ export function SaveLinkSheet({
     setDeadline(null);
     setReminderTiming("h1");
     setShowDeadlineModal(false);
-    setDetectedDeadline(null);
     setDetectedPlatform("Web");
     setIsFetchingMeta(false);
     setMetaNotice(null);
+    setShowDuplicateConfirm(false);
     isTitleManualRef.current = false;
     isDescManualRef.current = false;
     isImageManualRef.current = false;
@@ -232,6 +234,11 @@ export function SaveLinkSheet({
   };
 
   useEffect(() => {
+    if (closeResetTimerRef.current) {
+      clearTimeout(closeResetTimerRef.current);
+      closeResetTimerRef.current = null;
+    }
+
     if (visible) {
       // Always reset all fields to completely fresh and empty upon opening
       resetAllFields();
@@ -247,16 +254,21 @@ export function SaveLinkSheet({
         handleUrlChange(initialUrl.trim(), true);
       }
     } else {
-      resetAllFields();
+      closeResetTimerRef.current = setTimeout(() => {
+        resetAllFields();
+      }, 240);
     }
 
     return () => {
       clearPendingFetch();
+      if (closeResetTimerRef.current) {
+        clearTimeout(closeResetTimerRef.current);
+        closeResetTimerRef.current = null;
+      }
     };
   }, [visible, initialUrl, defaultCollectionId]);
 
   const handleCloseSheet = () => {
-    resetAllFields();
     onClose();
   };
 
@@ -300,12 +312,29 @@ export function SaveLinkSheet({
     setTags(tags.filter((t) => t !== tag));
   };
 
-  const handleSave = async () => {
-    if (!url.trim()) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      setMetaNotice("Silakan masukkan atau tempel URL tautan terlebih dahulu.");
-      return;
-    }
+  const duplicateItem = useMemo(
+    () => findDuplicateItemByUrl(items, url),
+    [items, url]
+  );
+
+  const duplicateCollectionName = useMemo(() => {
+    if (!duplicateItem) return "";
+    return (
+      collections.find((c) => c.id === duplicateItem.collectionId)?.name ||
+      "Koleksi"
+    );
+  }, [collections, duplicateItem]);
+
+  const handleOpenDuplicateItem = () => {
+    if (!duplicateItem) return;
+    Haptics.selectionAsync();
+    const targetId = duplicateItem.id;
+    resetAllFields();
+    onClose();
+    router.push(`/link/${targetId}`);
+  };
+
+  const commitSave = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const cleanUrl = normalizeUrl(url);
     const parsed = parseUrlMetadata(cleanUrl);
@@ -338,13 +367,29 @@ export function SaveLinkSheet({
       reminderTiming: deadline ? reminderTiming : null,
       reminderNotificationId: notificationId,
     });
-    resetAllFields();
     onClose();
   };
 
-  const selectedCol = collections.find((c) => c.id === selectedColId) || collections[0];
+  const handleSave = async () => {
+    if (!url.trim()) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setMetaNotice("Silakan masukkan atau tempel URL tautan terlebih dahulu.");
+      return;
+    }
 
-  if (!visible) return null;
+    if (duplicateItem && !showDuplicateConfirm) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setShowDuplicateConfirm(true);
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 60);
+      return;
+    }
+
+    await commitSave();
+  };
+
+  const selectedCol = collections.find((c) => c.id === selectedColId) || collections[0];
 
   return (
     <NeoBottomSheet
@@ -354,6 +399,7 @@ export function SaveLinkSheet({
       onClose={handleCloseSheet}
     >
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -396,6 +442,63 @@ export function SaveLinkSheet({
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Inline Duplicate URL Warning */}
+        {duplicateItem && (
+          <View
+            style={[
+              styles.duplicateBanner,
+              {
+                backgroundColor: isDark ? "#2F2414" : "#FFF3CD",
+                borderColor: isDark ? "#D4A017" : "#000000",
+              },
+            ]}
+          >
+            <View style={styles.duplicateHeader}>
+              <AlertTriangle
+                size={16}
+                color={isDark ? "#F4C430" : "#8A5A00"}
+                strokeWidth={2.4}
+              />
+              <Text
+                style={[
+                  styles.duplicateTitle,
+                  { color: isDark ? "#F4C430" : "#5C3D00" },
+                ]}
+              >
+                URL ini sudah pernah disimpan
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.duplicateBody,
+                { color: isDark ? "#E5DEC9" : "#2D2200" },
+              ]}
+              numberOfLines={2}
+            >
+              Tersimpan sebagai &ldquo;{duplicateItem.title}&rdquo; di koleksi{" "}
+              {duplicateCollectionName}.
+            </Text>
+            <View style={styles.duplicateFooter}>
+              <TouchableOpacity
+                style={[
+                  styles.duplicateViewBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: isDark ? "#D4A017" : "#000000",
+                  },
+                ]}
+                onPress={handleOpenDuplicateItem}
+                activeOpacity={0.8}
+              >
+                <ExternalLink size={13} color={theme.text} strokeWidth={2.3} />
+                <Text style={[styles.duplicateViewBtnText, { color: theme.text }]}>
+                  Lihat Simpanan
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* Live Metadata & Thumbnail Preview */}
         {url.trim().length > 4 && (
@@ -659,11 +762,10 @@ export function SaveLinkSheet({
 
           {tags.length > 0 && (
             <View style={styles.tagsWrapper}>
-              {tags.map((t, idx) => (
+              {tags.map((t) => (
                 <TagBadge
                   key={t}
                   name={t}
-                  index={idx}
                   onRemove={() => handleRemoveTag(t)}
                 />
               ))}
@@ -794,17 +896,73 @@ export function SaveLinkSheet({
           )}
         </View>
 
-        {/* Save button */}
-        <NeoButton
-          variant="yellow"
-          size="lg"
-          onPress={handleSave}
-          style={styles.submitBtn}
-        >
-          {url.trim()
-            ? `Simpan ke "${selectedCol?.name || "Koleksi"}"`
-            : "Simpan Tautan"}
-        </NeoButton>
+        {/* Save button or Duplicate Confirmation Prompt */}
+        {showDuplicateConfirm && duplicateItem ? (
+          <View
+            style={[
+              styles.duplicateConfirmCard,
+              {
+                backgroundColor: isDark ? "#2F2414" : "#FFF3CD",
+                borderColor: isDark ? "#D4A017" : "#000000",
+              },
+            ]}
+          >
+            <View style={styles.duplicateHeader}>
+              <AlertTriangle
+                size={18}
+                color={isDark ? "#F4C430" : "#8A5A00"}
+                strokeWidth={2.5}
+              />
+              <Text
+                style={[
+                  styles.duplicateConfirmTitle,
+                  { color: isDark ? "#F4C430" : "#5C3D00" },
+                ]}
+              >
+                Simpan tautan duplikat?
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.duplicateConfirmBody,
+                { color: isDark ? "#E5DEC9" : "#2D2200" },
+              ]}
+            >
+              Tautan ini sudah ada di koleksi &ldquo;{duplicateCollectionName}&rdquo; dengan
+              judul &ldquo;{duplicateItem.title}&rdquo;. Yakin ingin tetap menyimpan salinan
+              baru?
+            </Text>
+            <View style={styles.duplicateConfirmActions}>
+              <NeoButton
+                variant="secondary"
+                size="md"
+                onPress={() => setShowDuplicateConfirm(false)}
+                style={styles.duplicateConfirmBtn}
+              >
+                Batal
+              </NeoButton>
+              <NeoButton
+                variant="yellow"
+                size="md"
+                onPress={commitSave}
+                style={styles.duplicateConfirmBtn}
+              >
+                Tetap Simpan
+              </NeoButton>
+            </View>
+          </View>
+        ) : (
+          <NeoButton
+            variant="yellow"
+            size="lg"
+            onPress={handleSave}
+            style={styles.submitBtn}
+          >
+            {url.trim()
+              ? `Simpan ke "${selectedCol?.name || "Koleksi"}"`
+              : "Simpan Tautan"}
+          </NeoButton>
+        )}
       </ScrollView>
 
       {/* Deadline Picker Modal */}
@@ -1181,5 +1339,84 @@ const styles = StyleSheet.create({
   changeDateBtnText: {
     fontSize: 12,
     fontWeight: "700",
+  },
+  duplicateBanner: {
+    borderWidth: 2,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
+    shadowColor: "#000000",
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  duplicateHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 4,
+  },
+  duplicateTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  duplicateBody: {
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 17,
+    marginBottom: 10,
+  },
+  duplicateFooter: {
+    flexDirection: "row",
+    justifyContent: "flex-start",
+  },
+  duplicateViewBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1.5,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    shadowColor: "#000000",
+    shadowOffset: { width: 1.5, height: 1.5 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 1,
+  },
+  duplicateViewBtnText: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  duplicateConfirmCard: {
+    borderWidth: 2,
+    borderRadius: 12,
+    padding: 14,
+    marginTop: 8,
+    marginBottom: 6,
+    shadowColor: "#000000",
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  duplicateConfirmTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  duplicateConfirmBody: {
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 18,
+    marginTop: 2,
+    marginBottom: 12,
+  },
+  duplicateConfirmActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  duplicateConfirmBtn: {
+    flex: 1,
   },
 });
