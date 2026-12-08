@@ -473,10 +473,10 @@ export function translateAuthError(err: unknown): string {
     return "Email atau kata sandi salah.";
   }
   if (msg.includes("email not confirmed")) {
-    return "Email belum diverifikasi. Silakan masukkan kode OTP yang dikirim ke email Anda.";
+    return "Email belum diverifikasi. Silakan masukkan kode OTP yang dikirim ke emailmu.";
   }
   if (msg.includes("already registered") || msg.includes("already been registered")) {
-    return "Email ini sudah terdaftar. Silakan masuk dengan akun Anda.";
+    return "Email ini sudah terdaftar. Silakan masuk dengan akunmu.";
   }
   if (msg.includes("new password should be different") || msg.includes("same_password")) {
     return "Kata sandi baru harus berbeda dari kata sandi sebelumnya.";

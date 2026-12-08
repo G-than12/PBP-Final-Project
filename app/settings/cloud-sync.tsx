@@ -15,10 +15,7 @@ import {
   ChevronLeft,
   Cloud,
   CloudOff,
-  ShieldCheck,
   RefreshCw,
-  HardDrive,
-  Lock,
   LogOut,
   UserCheck,
 } from "lucide-react-native";
@@ -27,7 +24,6 @@ import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
-import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 import { getErrorMessage } from "../../src/utils/errors";
@@ -362,63 +358,9 @@ export default function CloudSyncScreen() {
           </NeoCard>
         </View>
 
-        {/* Local-First Architecture Advantages */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            KEUNGGULAN SIMPANIN
-          </Text>
-
-          <NeoCard color={theme.card} style={styles.featureItem}>
-            <View style={styles.featureIconBox}>
-              <HardDrive size={20} color="#000000" />
-            </View>
-            <View style={styles.featureTextCol}>
-              <Text style={[styles.featureTitle, { color: theme.text }]}>
-                Cepat & Siap Offline
-              </Text>
-              <Text style={[styles.featureDesc, { color: theme.textMuted }]}>
-                Buka aplikasi langsung jalan tanpa loading. Baca catatan dan atur link di mana pun, bahkan tanpa sinyal.
-              </Text>
-            </View>
-          </NeoCard>
-
-          <NeoCard color={theme.card} style={styles.featureItem}>
-            <View style={[styles.featureIconBox, { backgroundColor: "#8FC9FF" }]}>
-              <Lock size={20} color="#000000" />
-            </View>
-            <View style={styles.featureTextCol}>
-              <Text style={[styles.featureTitle, { color: theme.text }]}>
-                Privasi Terjaga
-              </Text>
-              <Text style={[styles.featureDesc, { color: theme.textMuted }]}>
-                Link dan catatanmu 100% milikmu. Bebas iklan dan tanpa pelacak pengguna.
-              </Text>
-            </View>
-          </NeoCard>
-
-          <NeoCard color={theme.card} style={styles.featureItem}>
-            <View style={[styles.featureIconBox, { backgroundColor: "#FF8C79" }]}>
-              <ShieldCheck size={20} color="#000000" />
-            </View>
-            <View style={styles.featureTextCol}>
-              <Text style={[styles.featureTitle, { color: theme.text }]}>
-                Bebas Dipindah
-              </Text>
-              <Text style={[styles.featureDesc, { color: theme.textMuted }]}>
-                Datamu bisa diekspor ke file JSON kapan saja dan dipindah ke HP lain dengan mudah.
-              </Text>
-            </View>
-          </NeoCard>
-        </View>
-
-        {/* Mascot Bottom Banner */}
-        <View style={styles.mascotBanner}>
-          <SimpanInMascot size={54} />
-          <Text style={[styles.mascotTip, { color: theme.textMuted }]}>
-            Tip: Buat cadangan JSON berkala sebelum berganti perangkat agar data tetap
-            tersimpan dengan aman!
-          </Text>
-        </View>
+        <Text style={[styles.footerNote, { color: theme.textMuted }]}>
+          Data selalu disimpan lebih dulu di perangkat agar tetap cepat dibuka saat offline, lalu disinkronkan saat internet tersedia.
+        </Text>
       </ScrollView>
       </ScreenEntrance>
 
@@ -568,48 +510,13 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     lineHeight: 16,
   },
-  featureItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    padding: 14,
-    gap: 12,
-    marginBottom: 10,
-  },
-  featureIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: "#A6E3D1",
-    borderWidth: 2,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 2,
-  },
-  featureTextCol: {
-    flex: 1,
-  },
-  featureTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  featureDesc: {
+  footerNote: {
     fontSize: 12,
-    lineHeight: 16,
-    marginTop: 3,
-  },
-  mascotBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginTop: 10,
-    paddingHorizontal: 8,
-  },
-  mascotTip: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 18,
     fontWeight: "500",
+    textAlign: "center",
+    paddingHorizontal: 12,
+    marginTop: 4,
   },
   accountRow: {
     flexDirection: "row",

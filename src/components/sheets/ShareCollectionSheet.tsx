@@ -52,7 +52,7 @@ export function ShareCollectionSheet({
         : items.filter((i) => i.collectionId === activeCollection.id || subIds.has(i.collectionId));
 
     const exportText = [
-      `📂 Koleksi SimpanIn: ${activeCollection.name}`,
+      `Koleksi SimpanIn: ${activeCollection.name}`,
       `Total: ${targetItems.length} simpanan`,
       "---",
       ...targetItems.map(

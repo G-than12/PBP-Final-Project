@@ -487,7 +487,7 @@ export default function AuthScreen() {
     setFeedback(null);
     const cleanOtp = otpCode.trim();
     if (cleanOtp.length < 6) {
-      showFeedback("error", "Kode OTP Belum Lengkap", "Masukkan 6 digit kode OTP dari email Anda.");
+      showFeedback("error", "Kode OTP Belum Lengkap", "Masukkan 6 digit kode OTP dari emailmu.");
       return;
     }
 
@@ -591,7 +591,7 @@ export default function AuthScreen() {
       showFeedback(
         "error",
         "Kode OTP Belum Lengkap",
-        "Masukkan 6 digit kode pemulihan dari email Anda."
+        "Masukkan 6 digit kode pemulihan dari emailmu."
       );
       return;
     }

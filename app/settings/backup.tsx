@@ -17,7 +17,6 @@ import {
   ChevronLeft,
   Download,
   Upload,
-  FileJson,
   FolderTree,
   Bookmark,
   ShieldCheck,
@@ -29,7 +28,6 @@ import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_LG } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
-import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { useModalTransition } from "../../src/components/ui/useModalTransition";
 import {
@@ -210,21 +208,6 @@ export default function BackupScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Banner Hero */}
-        <NeoCard color="#D0B7FF" style={styles.heroCard}>
-          <View style={styles.heroRow}>
-            <View style={styles.heroIconCircle}>
-              <FileJson size={28} color="#000000" strokeWidth={2.2} />
-            </View>
-            <View style={styles.heroTextCol}>
-              <Text style={styles.heroTitle}>Format JSON Standar</Text>
-              <Text style={styles.heroSubtitle}>
-                Cadangan disimpan dalam format JSON. Aman dan kompatibel untuk dipindah ke perangkat mana pun.
-              </Text>
-            </View>
-          </View>
-        </NeoCard>
-
         {/* Section Ekspor */}
         <View style={styles.section}>
           <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
@@ -360,14 +343,9 @@ export default function BackupScreen() {
           </NeoCard>
         </View>
 
-        {/* Mascot Helper */}
-        <View style={styles.mascotBanner}>
-          <SimpanInMascot size={54} />
-          <Text style={[styles.mascotTip, { color: theme.textMuted }]}>
-            Cadangan Anda sepenuhnya bebas dari kunci vendor. Anda dapat membukanya
-            dengan teks editor apa saja!
-          </Text>
-        </View>
+        <Text style={[styles.footerNote, { color: theme.textMuted }]}>
+          File cadangan berbentuk .json terbuka sehingga kamu bisa membukanya kapan saja tanpa terkunci layanan tertentu.
+        </Text>
       </ScrollView>
       </ScreenEntrance>
 
@@ -515,40 +493,6 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 40,
   },
-  heroCard: {
-    padding: 16,
-    marginBottom: 20,
-  },
-  heroRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-  },
-  heroIconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 2,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  heroTextCol: {
-    flex: 1,
-  },
-  heroTitle: {
-    fontSize: 16,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  heroSubtitle: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#282522",
-    marginTop: 4,
-    lineHeight: 16,
-  },
   section: {
     marginBottom: 22,
   },
@@ -636,18 +580,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  mascotBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginTop: 10,
-    paddingHorizontal: 8,
-  },
-  mascotTip: {
-    flex: 1,
+  footerNote: {
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 18,
     fontWeight: "500",
+    textAlign: "center",
+    paddingHorizontal: 12,
+    marginTop: 4,
   },
   lastBackupRow: {
     flexDirection: "row",

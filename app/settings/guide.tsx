@@ -16,14 +16,12 @@ import {
   FolderPlus,
   Compass,
   CheckCircle2,
-  Smartphone,
   ExternalLink,
 } from "lucide-react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
-import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { PlatformLogo } from "../../src/components/ui/PlatformLogo";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
@@ -43,25 +41,25 @@ const TUTORIAL_STEPS = [
   {
     step: "2",
     badgeColor: "#FF8C79",
-    title: "Ketuk Tombol Bagikan (Share)",
+    title: "Ketuk Bagikan (Share)",
     description:
-      "Cari ikon pesawat kertas pada Instagram, panah melengkung di TikTok, atau tombol menu 'Bagikan' di browser pilihan Anda.",
+      "Cari ikon Bagikan di Instagram, TikTok, Threads, X, atau browser pilihanmu.",
     icon: Share2,
   },
   {
     step: "3",
     badgeColor: "#8FC9FF",
-    title: "Dua Cara Simpan Cepat",
+    title: "Pilih SimpanIn atau Salin Link",
     description:
-      "Metode 1 (Langsung): Pilih SimpanIn di menu lembar bagikan sistem.\nMetode 2 (Papan Klip): Pilih 'Salin Tautan', lalu buka SimpanIn. Tautan akan otomatis terdeteksi tanpa perlu mengetik!",
+      "Pilih SimpanIn langsung dari menu Bagikan, atau salin linknya—SimpanIn akan mendeteksi link dari papan klip begitu kamu buka.",
     icon: Copy,
   },
   {
     step: "4",
     badgeColor: "#A6E3D1",
-    title: "Pilih Koleksi & Kembali Otomatis",
+    title: "Pilih Koleksi & Kembali",
     description:
-      "Pilih koleksi yang sesuai atau buat folder baru dalam hitungan detik. Setelah tersimpan, Anda dapat langsung kembali ke aplikasi asal hanya dengan satu ketukan.",
+      "Taruh di koleksi tujuan atau subkoleksi, lalu kembali ke aplikasi asal dalam satu ketukan.",
     icon: FolderPlus,
   },
 ];
@@ -133,22 +131,6 @@ export default function GuideScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Banner Hero */}
-        <NeoCard color="#FFB8D2" style={styles.heroCard}>
-          <View style={styles.heroRow}>
-            <View style={styles.heroIconCircle}>
-              <Smartphone size={28} color="#000000" strokeWidth={2.2} />
-            </View>
-            <View style={styles.heroTextCol}>
-              <Text style={styles.heroTitle}>Simpan dari Aplikasi Apa Pun</Text>
-              <Text style={styles.heroSubtitle}>
-                SimpanIn dirancang agar Anda bisa mengarsipkan tautan berharga dari mana
-                saja hanya dalam hitungan detik.
-              </Text>
-            </View>
-          </View>
-        </NeoCard>
-
         {/* 4 Interactive Steps */}
         <View style={styles.section}>
           <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
@@ -198,11 +180,10 @@ export default function GuideScreen() {
           </Text>
           <NeoCard color={theme.card} style={styles.cardBox}>
             <Text style={[styles.simTitle, { color: theme.text }]}>
-              Ingin mencoba alur simpan sekarang?
+              Coba simpan tautan sekarang
             </Text>
             <Text style={[styles.simSub, { color: theme.textMuted }]}>
-              Buka formulir penyimpanan cepat untuk mencoba menempelkan link dan
-              memasukkannya ke koleksi.
+              Buka form simpan untuk menempel tautan, memilih folder, dan memasang pengingat.
             </Text>
             <View style={styles.simBtnWrapper}>
               <NeoButton
@@ -213,7 +194,7 @@ export default function GuideScreen() {
                 }}
                 icon={<FolderPlus size={18} color="#000000" />}
               >
-                Buka Formulir Simpan Link
+                Buka Form Simpan Tautan
               </NeoButton>
             </View>
           </NeoCard>
@@ -222,7 +203,7 @@ export default function GuideScreen() {
         {/* Tips per Platform */}
         <View style={styles.section}>
           <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            TIPS PLATFORM POPULER
+            COCOK UNTUK
           </Text>
 
           {PLATFORMS.map((p) => (
@@ -242,15 +223,6 @@ export default function GuideScreen() {
               </Text>
             </NeoCard>
           ))}
-        </View>
-
-        {/* Mascot Mascot Guide */}
-        <View style={styles.mascotBanner}>
-          <SimpanInMascot size={56} />
-          <Text style={[styles.mascotTip, { color: theme.textMuted }]}>
-            "Simpan sekali. Temukan kapan saja!" Semua tautan yang Anda simpan akan
-            selalu siap dibuka kembali di Mode Fokus atau pencarian global.
-          </Text>
         </View>
       </ScrollView>
       </ScreenEntrance>
@@ -326,40 +298,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     paddingBottom: 40,
-  },
-  heroCard: {
-    padding: 16,
-    marginBottom: 20,
-  },
-  heroRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-  },
-  heroIconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 2,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  heroTextCol: {
-    flex: 1,
-  },
-  heroTitle: {
-    fontSize: 16,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  heroSubtitle: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#282522",
-    marginTop: 4,
-    lineHeight: 16,
   },
   section: {
     marginBottom: 22,
@@ -443,18 +381,5 @@ const styles = StyleSheet.create({
   platformTip: {
     fontSize: 12,
     lineHeight: 16,
-  },
-  mascotBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginTop: 10,
-    paddingHorizontal: 8,
-  },
-  mascotTip: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "500",
   },
 });

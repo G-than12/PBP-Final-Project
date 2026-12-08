@@ -525,11 +525,6 @@ export default function FocusModeScreen() {
   const currentNum = String(currentIndex + 1).padStart(2, "0");
   const totalNum = String(queue.length).padStart(2, "0");
 
-  // Format subtitle matching reference: e.g. "By Alippp | Hotel & Wisata"
-  const subtitleAuthor = currentItem.author || currentItem.source || "Alippp";
-  const subtitleCategory = collection?.name || "Hotel & Wisata";
-  const subtitleText = `By ${subtitleAuthor} | ${subtitleCategory}`;
-
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.container}>
       {/* Top Header */}
