@@ -3,7 +3,7 @@ import {
   View,
   Text,
   TouchableOpacity,
-  ScrollView,
+  FlatList,
   StyleSheet,
   Animated,
 } from "react-native";
@@ -35,7 +35,8 @@ type ArchiveMainView = "calendar" | "grid";
 
 export default function CalendarScreen() {
   const router = useRouter();
-  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const calendarListRef = useRef<React.ComponentRef<typeof FlatList<SavedItem>>>(null);
+  const gridListRef = useRef<React.ComponentRef<typeof FlatList<SavedItem>>>(null);
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
@@ -330,7 +331,7 @@ export default function CalendarScreen() {
               if (mainView !== "calendar") {
                 Haptics.selectionAsync();
                 setMainView("calendar");
-                scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+                calendarListRef.current?.scrollToOffset({ offset: 0, animated: false });
               }
             }}
           >
@@ -362,7 +363,7 @@ export default function CalendarScreen() {
               if (mainView !== "grid") {
                 Haptics.selectionAsync();
                 setMainView("grid");
-                scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+                gridListRef.current?.scrollToOffset({ offset: 0, animated: false });
               }
             }}
           >
@@ -382,13 +383,19 @@ export default function CalendarScreen() {
         </View>
       </View>
 
-      <ScrollView
-        ref={scrollViewRef}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {mainView === "calendar" && (
-          <>
+      {mainView === "calendar" ? (
+        <ArchiveSelectedDateList
+          listRef={calendarListRef}
+          heading={selectedDateHeading}
+          subheading={selectedDateSubheading}
+          selectedDateItems={selectedDateItems}
+          selectedDateSavedItems={selectedDateSavedItems}
+          selectedDateDeadlineItems={selectedDateDeadlineItems}
+          collections={collections}
+          dateListAnim={dateListAnim}
+          isDark={isDark}
+          onOpenItem={(id) => router.push(`/link/${id}`)}
+          topHeaderComponent={
             <ArchiveCalendarCard
               currentMonth={currentMonth}
               currentYear={currentYear}
@@ -409,30 +416,17 @@ export default function CalendarScreen() {
                 }
               }}
             />
-
-            <ArchiveSelectedDateList
-              heading={selectedDateHeading}
-              subheading={selectedDateSubheading}
-              selectedDateItems={selectedDateItems}
-              selectedDateSavedItems={selectedDateSavedItems}
-              selectedDateDeadlineItems={selectedDateDeadlineItems}
-              collections={collections}
-              dateListAnim={dateListAnim}
-              isDark={isDark}
-              onOpenItem={(id) => router.push(`/link/${id}`)}
-            />
-          </>
-        )}
-
-        {mainView === "grid" && (
-          <ArchiveMediaGrid
-            items={allSavedItemsChronological}
-            viewSwitchAnim={viewSwitchAnim}
-            isDark={isDark}
-            onOpenItem={(id) => router.push(`/link/${id}`)}
-          />
-        )}
-      </ScrollView>
+          }
+        />
+      ) : (
+        <ArchiveMediaGrid
+          listRef={gridListRef}
+          items={allSavedItemsChronological}
+          viewSwitchAnim={viewSwitchAnim}
+          isDark={isDark}
+          onOpenItem={(id) => router.push(`/link/${id}`)}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -495,11 +489,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 4,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 48,
   },
   // Instagram Archive Tabs: Single Clean Row with Good Breathing Room
   igViewSwitcher: {

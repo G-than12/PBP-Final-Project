@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, FlatList, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Bookmark, Folder, Inbox } from "lucide-react-native";
 import { Collection, SavedItem } from "../../types/models";
@@ -26,6 +26,8 @@ interface ArchiveSelectedDateListProps {
   dateListAnim: Animated.Value;
   isDark: boolean;
   onOpenItem: (id: string) => void;
+  topHeaderComponent?: React.ReactElement;
+  listRef?: React.RefObject<React.ComponentRef<typeof FlatList<SavedItem>> | null>;
 }
 
 export function ArchiveSelectedDateList({
@@ -38,159 +40,55 @@ export function ArchiveSelectedDateList({
   dateListAnim,
   isDark,
   onOpenItem,
+  topHeaderComponent,
+  listRef,
 }: ArchiveSelectedDateListProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
   return (
-    <Animated.View
-      style={[
-        styles.sectionContainer,
-        {
-          opacity: dateListAnim,
-          transform: [
-            {
-              translateY: dateListAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [14, 0],
-              }),
-            },
-          ],
-        },
-      ]}
-    >
-      <View style={styles.sectionTitleRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.sectionHeading, { color: theme.text }]}>
-            {heading}
-          </Text>
-          <Text style={[styles.sectionSubheading, { color: theme.textMuted }]}>
-            {subheading}
-          </Text>
-        </View>
-      </View>
-
-      {selectedDateItems.length > 0 ? (
-        <View style={styles.itemsList}>
-          {selectedDateItems.map((item) => {
-            const collection = collections.find((c) => c.id === item.collectionId);
-            const isSavedOnDate = selectedDateSavedItems.some((s) => s.id === item.id);
-            const isDeadlineOnDate = selectedDateDeadlineItems.some(
-              (d) => d.id === item.id
-            );
-            const status = item.deadline ? getDeadlineStatus(item.deadline) : null;
-
-            return (
-              <TouchableOpacity
-                key={item.id}
-                activeOpacity={0.85}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  onOpenItem(item.id);
-                }}
-                style={[
-                  styles.archiveItemCard,
+    <FlatList
+      ref={listRef}
+      data={selectedDateItems}
+      keyExtractor={(item) => item.id}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.scrollContent}
+      initialNumToRender={10}
+      maxToRenderPerBatch={10}
+      windowSize={5}
+      removeClippedSubviews={Platform.OS !== "web"}
+      ListHeaderComponent={
+        <>
+          {topHeaderComponent}
+          <Animated.View
+            style={[
+              styles.sectionContainer,
+              {
+                opacity: dateListAnim,
+                transform: [
                   {
-                    backgroundColor: theme.card,
-                    borderColor: isDark ? "#4A4640" : "#000000",
+                    translateY: dateListAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [14, 0],
+                    }),
                   },
-                ]}
-              >
-                <View style={styles.archiveThumbWrapper}>
-                  <LinkThumbnail
-                    image={item.image}
-                    tags={item.tags}
-                    symbolSize="sm"
-                    style={[
-                      styles.archiveThumbnail,
-                      { borderColor: isDark ? "#4A4640" : "#000000" },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.platformBadgeFloating,
-                      {
-                        backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
-                        borderColor: isDark ? "#4A4640" : "#000000",
-                      },
-                    ]}
-                  >
-                    <PlatformLogo
-                      platform={resolveItemPlatform(item.source, item.url)}
-                      size={14}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.archiveCardBody}>
-                  <View style={styles.archiveBadgesRow}>
-                    {isSavedOnDate && (
-                      <View style={styles.savedTimestampBadge}>
-                        <Bookmark size={10} color="#000000" />
-                        <Text style={styles.savedTimestampText}>
-                          Disimpan {formatClockTime(item.createdAt)}
-                        </Text>
-                      </View>
-                    )}
-
-                    {isDeadlineOnDate && status && (
-                      <View
-                        style={[
-                          styles.urgencyBadge,
-                          status.urgency === "passed" && styles.urgencyPassed,
-                          status.urgency === "urgent" && styles.urgencyUrgent,
-                          status.urgency === "warning" && styles.urgencyWarning,
-                        ]}
-                      >
-                        <Text style={styles.urgencyText}>
-                          ⏰ {status.badgeLabel}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <Text
-                    style={[styles.itemTitle, { color: theme.text }]}
-                    numberOfLines={2}
-                  >
-                    {item.title}
-                  </Text>
-
-                  {item.notes ? (
-                    <Text
-                      style={[styles.itemNotes, { color: theme.textSecondary }]}
-                      numberOfLines={1}
-                    >
-                      {item.notes}
-                    </Text>
-                  ) : null}
-
-                  <View style={styles.itemFooter}>
-                    {collection ? (
-                      <View
-                        style={[
-                          styles.collectionTag,
-                          { backgroundColor: collection.color || "#F5F0E8" },
-                        ]}
-                      >
-                        <Folder size={11} color="#000000" />
-                        <Text style={styles.collectionTagText}>
-                          {collection.name}
-                        </Text>
-                      </View>
-                    ) : (
-                      <View />
-                    )}
-
-                    <View style={styles.viewDetailPill}>
-                      <Text style={styles.viewDetailPillText}>Detail →</Text>
-                    </View>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      ) : (
+                ],
+              },
+            ]}
+          >
+            <View style={styles.sectionTitleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.sectionHeading, { color: theme.text }]}>
+                  {heading}
+                </Text>
+                <Text style={[styles.sectionSubheading, { color: theme.textMuted }]}>
+                  {subheading}
+                </Text>
+              </View>
+            </View>
+          </Animated.View>
+        </>
+      }
+      ListEmptyComponent={
         <View
           style={[
             styles.emptyCard,
@@ -222,14 +120,140 @@ export function ArchiveSelectedDateList({
             Kamu belum menyimpan tautan apa pun pada tanggal ini. Pilih tanggal yang memiliki thumbnail di kalender untuk melihat arsip simpananmu.
           </Text>
         </View>
-      )}
-    </Animated.View>
+      }
+      renderItem={({ item }) => {
+        const collection = collections.find((c) => c.id === item.collectionId);
+        const isSavedOnDate = selectedDateSavedItems.some((s) => s.id === item.id);
+        const isDeadlineOnDate = selectedDateDeadlineItems.some(
+          (d) => d.id === item.id
+        );
+        const status = item.deadline ? getDeadlineStatus(item.deadline) : null;
+
+        return (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onOpenItem(item.id);
+            }}
+            style={[
+              styles.archiveItemCard,
+              styles.archiveItemSpacing,
+              {
+                backgroundColor: theme.card,
+                borderColor: isDark ? "#4A4640" : "#000000",
+              },
+            ]}
+          >
+            <View style={styles.archiveThumbWrapper}>
+              <LinkThumbnail
+                image={item.image}
+                tags={item.tags}
+                symbolSize="sm"
+                style={[
+                  styles.archiveThumbnail,
+                  { borderColor: isDark ? "#4A4640" : "#000000" },
+                ]}
+              />
+              <View
+                style={[
+                  styles.platformBadgeFloating,
+                  {
+                    backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
+                    borderColor: isDark ? "#4A4640" : "#000000",
+                  },
+                ]}
+              >
+                <PlatformLogo
+                  platform={resolveItemPlatform(item.source, item.url)}
+                  size={14}
+                />
+              </View>
+            </View>
+
+            <View style={styles.archiveCardBody}>
+              <View style={styles.archiveBadgesRow}>
+                {isSavedOnDate && (
+                  <View style={styles.savedTimestampBadge}>
+                    <Bookmark size={10} color="#000000" />
+                    <Text style={styles.savedTimestampText}>
+                      Disimpan {formatClockTime(item.createdAt)}
+                    </Text>
+                  </View>
+                )}
+
+                {isDeadlineOnDate && status && (
+                  <View
+                    style={[
+                      styles.urgencyBadge,
+                      status.urgency === "passed" && styles.urgencyPassed,
+                      status.urgency === "urgent" && styles.urgencyUrgent,
+                      status.urgency === "warning" && styles.urgencyWarning,
+                    ]}
+                  >
+                    <Text style={styles.urgencyText}>
+                      ⏰ {status.badgeLabel}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <Text
+                style={[styles.itemTitle, { color: theme.text }]}
+                numberOfLines={2}
+              >
+                {item.title}
+              </Text>
+
+              {item.notes ? (
+                <Text
+                  style={[styles.itemNotes, { color: theme.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  {item.notes}
+                </Text>
+              ) : null}
+
+              <View style={styles.itemFooter}>
+                {collection ? (
+                  <View
+                    style={[
+                      styles.collectionTag,
+                      { backgroundColor: collection.color || "#F5F0E8" },
+                    ]}
+                  >
+                    <Folder size={11} color="#000000" />
+                    <Text style={styles.collectionTagText}>
+                      {collection.name}
+                    </Text>
+                  </View>
+                ) : (
+                  <View />
+                )}
+
+                <View style={styles.viewDetailPill}>
+                  <Text style={styles.viewDetailPillText}>Detail →</Text>
+                </View>
+              </View>
+            </View>
+          </TouchableOpacity>
+        );
+      }}
+    />
   );
 }
 
 const styles = StyleSheet.create({
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 48,
+  },
   sectionContainer: {
     marginTop: 4,
+  },
+  archiveItemSpacing: {
+    marginBottom: 12,
   },
   sectionTitleRow: {
     flexDirection: "row",

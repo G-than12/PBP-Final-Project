@@ -4,7 +4,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  ScrollView,
+  FlatList,
   StyleSheet,
   Platform,
   Animated,
@@ -133,9 +133,13 @@ export default function HomeScreen() {
   const collectionStats = useMemo(() => {
     const counts: Record<string, number> = {};
     const subcounts: Record<string, number> = {};
+    const freshCounts: Record<string, number> = {};
 
     items.forEach((it) => {
       counts[it.collectionId] = (counts[it.collectionId] || 0) + 1;
+      if (!it.isReviewed) {
+        freshCounts[it.collectionId] = (freshCounts[it.collectionId] || 0) + 1;
+      }
     });
 
     collections.forEach((c) => {
@@ -144,7 +148,7 @@ export default function HomeScreen() {
       }
     });
 
-    return { counts, subcounts };
+    return { counts, subcounts, freshCounts };
   }, [items, collections]);
 
   // Root collections sorted
@@ -289,210 +293,214 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      <ScrollView
+      <FlatList
+        data={sortedCollections}
+        keyExtractor={(col) => col.id}
+        numColumns={2}
+        columnWrapperStyle={styles.folderGridRow}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-      >
-        {/* Detected Incoming Link Banner (from Clipboard / Shared App) */}
-        {detectedClipboard ? (
-          <DetectedClipboardBanner
-            detected={detectedClipboard}
-            isDark={isDark}
-            onDismiss={dismissDetectedClipboard}
-            onSave={(url) => {
-              setSaveInitialUrl(url);
-              setIsIncomingShare(false);
-              setShowSaveSheet(true);
-            }}
-          />
-        ) : clipboardStatus !== "idle" ? (
-          <ClipboardPermissionBanner
-            status={clipboardStatus}
-            isDark={isDark}
-            onDismiss={dismissClipboardPrompt}
-            onEnable={() => {
-              void requestClipboardCheck();
-            }}
-          />
-        ) : null}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS !== "web"}
+        ListHeaderComponent={
+          <>
+            {/* Detected Incoming Link Banner (from Clipboard / Shared App) */}
+            {detectedClipboard ? (
+              <DetectedClipboardBanner
+                detected={detectedClipboard}
+                isDark={isDark}
+                onDismiss={dismissDetectedClipboard}
+                onSave={(url) => {
+                  setSaveInitialUrl(url);
+                  setIsIncomingShare(false);
+                  setShowSaveSheet(true);
+                }}
+              />
+            ) : clipboardStatus !== "idle" ? (
+              <ClipboardPermissionBanner
+                status={clipboardStatus}
+                isDark={isDark}
+                onDismiss={dismissClipboardPrompt}
+                onEnable={() => {
+                  void requestClipboardCheck();
+                }}
+              />
+            ) : null}
 
-        {/* Hero 2-Line Title */}
-        <View style={styles.heroTitleBox}>
-          <Text style={[styles.heroTitleText, { color: theme.text }]}>
-            {homeTitle[0]}
-          </Text>
-          <Text style={[styles.heroTitleText, { color: theme.text }]}>
-            {homeTitle[1]}
-          </Text>
-        </View>
-
-        {/* Quick Save Bar */}
-        <View
-          style={[
-            styles.quickSaveBar,
-            {
-              backgroundColor: theme.surface,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <TouchableOpacity
-            style={styles.quickSavePasteBtn}
-            onPress={handleQuickPaste}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel="Tempel link dari papan klip"
-          >
-            <ClipboardIcon size={18} color={theme.textMuted} />
-          </TouchableOpacity>
-
-          <TextInput
-            style={[styles.quickSaveInput, { color: theme.text }]}
-            placeholder="Tempel link di sini..."
-            placeholderTextColor={theme.textSecondary}
-            value={quickUrl}
-            onChangeText={setQuickUrl}
-            onSubmitEditing={handleQuickSubmit}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-
-          <TouchableOpacity
-            style={styles.quickSaveActionBtn}
-            onPress={handleQuickSubmit}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            accessibilityRole="button"
-            accessibilityLabel="Simpan Tautan"
-          >
-            <Plus size={20} color="#000000" strokeWidth={3} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Unreviewed Prompt Banner */}
-        {unreviewedCount > 0 && (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={[
-              styles.reviewCard,
-              {
-                borderColor: isDark ? "#4A4640" : "#000000",
-                backgroundColor: isDark ? "#1C2E26" : "#EBFBF5",
-              },
-            ]}
-            onPress={() => {
-              Haptics.selectionAsync();
-              router.push("/focus");
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Tinjau ${unreviewedCount} simpanan baru di Mode Fokus`}
-          >
-            <View style={styles.reviewIconSquare}>
-              <Bell size={18} color="#FFFFFF" strokeWidth={2.5} />
-            </View>
-
-            <View style={styles.reviewTextCol}>
-              <Text style={[styles.reviewHeadline, { color: theme.text }]}>
-                {unreviewedCount} simpanan baru menunggu
+            {/* Hero 2-Line Title */}
+            <View style={styles.heroTitleBox}>
+              <Text style={[styles.heroTitleText, { color: theme.text }]}>
+                {homeTitle[0]}
               </Text>
-              <Text style={styles.reviewSubline}>Tinjau sekarang</Text>
+              <Text style={[styles.heroTitleText, { color: theme.text }]}>
+                {homeTitle[1]}
+              </Text>
             </View>
 
-            <Text style={[styles.reviewArrow, { color: theme.text }]}>›</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Koleksiku Grid Section */}
-        <View style={styles.section}>
-          <View style={styles.sectionHead}>
-            <Text style={[styles.sectionHeading, { color: theme.text }]}>Koleksiku</Text>
-            <View ref={sortButtonRef} collapsable={false}>
+            {/* Quick Save Bar */}
+            <View
+              style={[
+                styles.quickSaveBar,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: isDark ? "#4A4640" : "#000000",
+                },
+              ]}
+            >
               <TouchableOpacity
-                style={[
-                  styles.sortPill,
-                  {
-                    backgroundColor: sortMenuVisible ? "#F7CB54" : theme.surface,
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-                onPress={openSortMenu}
+                style={styles.quickSavePasteBtn}
+                onPress={handleQuickPaste}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Tempel link dari papan klip"
+              >
+                <ClipboardIcon size={18} color={theme.textMuted} />
+              </TouchableOpacity>
+
+              <TextInput
+                style={[styles.quickSaveInput, { color: theme.text }]}
+                placeholder="Tempel link di sini..."
+                placeholderTextColor={theme.textSecondary}
+                value={quickUrl}
+                onChangeText={setQuickUrl}
+                onSubmitEditing={handleQuickSubmit}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+
+              <TouchableOpacity
+                style={styles.quickSaveActionBtn}
+                onPress={handleQuickSubmit}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 accessibilityRole="button"
-                accessibilityLabel="Urutkan koleksi"
-                accessibilityState={{ expanded: sortMenuVisible }}
+                accessibilityLabel="Simpan Tautan"
               >
-                <Text
-                  style={[styles.sortPillText, { color: theme.text }]}
-                  maxFontSizeMultiplier={1.25}
-                >
-                  {sortOption === "newest"
-                    ? "Terbaru"
-                    : sortOption === "oldest"
-                    ? "Terlama"
-                    : "Nama A–Z"}
-                </Text>
-                <ChevronDown size={13} color={theme.text} strokeWidth={2.5} />
+                <Plus size={20} color="#000000" strokeWidth={3} />
               </TouchableOpacity>
             </View>
-          </View>
 
-          {/* 2-column Manila Folder Grid */}
-          <Animated.View
-            style={[
-              styles.folderGrid,
-              {
-                opacity: gridAnim,
-                transform: [
+            {/* Unreviewed Prompt Banner */}
+            {unreviewedCount > 0 && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={[
+                  styles.reviewCard,
                   {
-                    translateY: gridAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [14, 0],
-                    }),
+                    borderColor: isDark ? "#4A4640" : "#000000",
+                    backgroundColor: isDark ? "#1C2E26" : "#EBFBF5",
                   },
-                  {
-                    scale: gridAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.97, 1],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          >
-            {sortedCollections.map((col, index) => {
-              const count = collectionStats.counts[col.id] || 0;
-              const subcount = collectionStats.subcounts[col.id] || 0;
-              const fresh = items.filter(
-                (i) => i.collectionId === col.id && !i.isReviewed
-              ).length;
-
-              return (
-                <View key={col.id} style={styles.gridItem}>
-                  <ManilaFolderCard
-                    collection={col}
-                    itemCount={count}
-                    subcollectionCount={subcount}
-                    freshCount={fresh}
-                    isMain={index === 0 && (col.isSystem || col.id === "inbox")}
-                    onPress={() => {
-                      router.push(`/collection/${col.id}`);
-                    }}
-                    onLongPress={(rect) => {
-                      setActionTarget({
-                        collection: col,
-                        itemCount: count,
-                        subcollectionCount: subcount,
-                        freshCount: fresh,
-                        isMain: index === 0 && (col.isSystem || col.id === "inbox"),
-                        rect,
-                      });
-                    }}
-                  />
+                ]}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  router.push("/focus");
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Tinjau ${unreviewedCount} simpanan baru di Mode Fokus`}
+              >
+                <View style={styles.reviewIconSquare}>
+                  <Bell size={18} color="#FFFFFF" strokeWidth={2.5} />
                 </View>
-              );
-            })}
-          </Animated.View>
-        </View>
-      </ScrollView>
+
+                <View style={styles.reviewTextCol}>
+                  <Text style={[styles.reviewHeadline, { color: theme.text }]}>
+                    {unreviewedCount} simpanan baru menunggu
+                  </Text>
+                  <Text style={styles.reviewSubline}>Tinjau sekarang</Text>
+                </View>
+
+                <Text style={[styles.reviewArrow, { color: theme.text }]}>›</Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Koleksiku Section Header */}
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionHeading, { color: theme.text }]}>Koleksiku</Text>
+              <View ref={sortButtonRef} collapsable={false}>
+                <TouchableOpacity
+                  style={[
+                    styles.sortPill,
+                    {
+                      backgroundColor: sortMenuVisible ? "#F7CB54" : theme.surface,
+                      borderColor: isDark ? "#4A4640" : "#000000",
+                    },
+                  ]}
+                  onPress={openSortMenu}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Urutkan koleksi"
+                  accessibilityState={{ expanded: sortMenuVisible }}
+                >
+                  <Text
+                    style={[styles.sortPillText, { color: theme.text }]}
+                    maxFontSizeMultiplier={1.25}
+                  >
+                    {sortOption === "newest"
+                      ? "Terbaru"
+                      : sortOption === "oldest"
+                      ? "Terlama"
+                      : "Nama A–Z"}
+                  </Text>
+                  <ChevronDown size={13} color={theme.text} strokeWidth={2.5} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </>
+        }
+        renderItem={({ item: col, index }) => {
+          const count = collectionStats.counts[col.id] || 0;
+          const subcount = collectionStats.subcounts[col.id] || 0;
+          const fresh = collectionStats.freshCounts[col.id] || 0;
+
+          return (
+            <Animated.View
+              style={[
+                styles.gridItem,
+                {
+                  opacity: gridAnim,
+                  transform: [
+                    {
+                      translateY: gridAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [14, 0],
+                      }),
+                    },
+                    {
+                      scale: gridAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.97, 1],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <ManilaFolderCard
+                collection={col}
+                itemCount={count}
+                subcollectionCount={subcount}
+                freshCount={fresh}
+                isMain={index === 0 && (col.isSystem || col.id === "inbox")}
+                onPress={() => {
+                  router.push(`/collection/${col.id}`);
+                }}
+                onLongPress={(rect) => {
+                  setActionTarget({
+                    collection: col,
+                    itemCount: count,
+                    subcollectionCount: subcount,
+                    freshCount: fresh,
+                    isMain: index === 0 && (col.isSystem || col.id === "inbox"),
+                    rect,
+                  });
+                }}
+              />
+            </Animated.View>
+          );
+        }}
+      />
 
       {/* Speed Dial Floating Action Button */}
       <HomeSpeedDialFab
@@ -748,14 +756,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     paddingRight: 4,
   },
-  section: {
-    marginBottom: 24,
-  },
   sectionHead: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 8,
+    marginBottom: 12,
   },
   sectionHeading: {
     fontSize: 20,
@@ -789,9 +794,7 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: "left",
   },
-  folderGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+  folderGridRow: {
     justifyContent: "space-between",
   },
   gridItem: {

@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, FlatList, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Inbox } from "lucide-react-native";
 import { SavedItem } from "../../types/models";
@@ -14,6 +14,7 @@ interface ArchiveMediaGridProps {
   viewSwitchAnim: Animated.Value;
   isDark: boolean;
   onOpenItem: (id: string) => void;
+  listRef?: React.RefObject<React.ComponentRef<typeof FlatList<SavedItem>> | null>;
 }
 
 export function ArchiveMediaGrid({
@@ -21,6 +22,7 @@ export function ArchiveMediaGrid({
   viewSwitchAnim,
   isDark,
   onOpenItem,
+  listRef,
 }: ArchiveMediaGridProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
@@ -47,107 +49,123 @@ export function ArchiveMediaGrid({
         },
       ]}
     >
-      <View style={styles.gridSectionHeader}>
-        <Text style={[styles.gridSectionTitle, { color: theme.text }]}>
-          Semua Koleksi Simpanan
-        </Text>
-        <Text style={[styles.gridSectionSubtitle, { color: theme.textMuted }]}>
-          Jelajahi semua postingan berurutan dengan tanggal simpan
-        </Text>
-      </View>
-
-      {items.length > 0 ? (
-        <View style={styles.mediaGridRow}>
-          {items.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              activeOpacity={0.8}
-              onPress={() => {
-                Haptics.selectionAsync();
-                onOpenItem(item.id);
-              }}
-              style={styles.mediaGridItem}
-            >
-              <LinkThumbnail
-                image={item.image}
-                tags={item.tags}
-                symbolSize="sm"
-                style={[
-                  styles.mediaGridThumbnail,
-                  { borderColor: isDark ? "#4A4640" : "#000000" },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.mediaGridPlatformBadge,
-                    {
-                      backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
-                      borderColor: isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                >
-                  <PlatformLogo
-                    platform={resolveItemPlatform(item.source, item.url)}
-                    size={13}
-                  />
-                </View>
-
-                <View style={styles.mediaGridDateTag}>
-                  <Text style={styles.mediaGridDateText}>
-                    {formatDeadlineDate(item.createdAt, { withDay: false })}
-                  </Text>
-                </View>
-              </LinkThumbnail>
-
-              <Text
-                style={[styles.mediaGridTitle, { color: theme.text }]}
-                numberOfLines={1}
-              >
-                {item.title}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : (
-        <View
-          style={[
-            styles.emptyCard,
-            {
-              backgroundColor: theme.card,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
+      <FlatList
+        ref={listRef}
+        data={items}
+        keyExtractor={(item) => item.id}
+        numColumns={3}
+        columnWrapperStyle={styles.mediaGridRow}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        initialNumToRender={15}
+        maxToRenderPerBatch={15}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS !== "web"}
+        ListHeaderComponent={
+          <View style={styles.gridSectionHeader}>
+            <Text style={[styles.gridSectionTitle, { color: theme.text }]}>
+              Semua Koleksi Simpanan
+            </Text>
+            <Text style={[styles.gridSectionSubtitle, { color: theme.textMuted }]}>
+              Jelajahi semua postingan berurutan dengan tanggal simpan
+            </Text>
+          </View>
+        }
+        ListEmptyComponent={
           <View
             style={[
-              styles.emptyIconCircle,
+              styles.emptyCard,
               {
-                backgroundColor: isDark ? "#2A2724" : "#F5F0E8",
+                backgroundColor: theme.card,
                 borderColor: isDark ? "#4A4640" : "#000000",
               },
             ]}
           >
-            <Inbox
-              size={26}
-              color={isDark ? "#8A857D" : "#666158"}
-              strokeWidth={2}
-            />
+            <View
+              style={[
+                styles.emptyIconCircle,
+                {
+                  backgroundColor: isDark ? "#2A2724" : "#F5F0E8",
+                  borderColor: isDark ? "#4A4640" : "#000000",
+                },
+              ]}
+            >
+              <Inbox
+                size={26}
+                color={isDark ? "#8A857D" : "#666158"}
+                strokeWidth={2}
+              />
+            </View>
+            <Text style={[styles.emptyTitle, { color: theme.text }]}>
+              Belum Ada Postingan Disimpan
+            </Text>
+            <Text style={[styles.emptySub, { color: theme.textMuted }]}>
+              Mulai simpan tautan dari Instagram, TikTok, YouTube, atau web untuk melihat arsip linimasa visualmu di sini.
+            </Text>
           </View>
-          <Text style={[styles.emptyTitle, { color: theme.text }]}>
-            Belum Ada Postingan Disimpan
-          </Text>
-          <Text style={[styles.emptySub, { color: theme.textMuted }]}>
-            Mulai simpan tautan dari Instagram, TikTok, YouTube, atau web untuk melihat arsip linimasa visualmu di sini.
-          </Text>
-        </View>
-      )}
+        }
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onOpenItem(item.id);
+            }}
+            style={styles.mediaGridItem}
+          >
+            <LinkThumbnail
+              image={item.image}
+              tags={item.tags}
+              symbolSize="sm"
+              style={[
+                styles.mediaGridThumbnail,
+                { borderColor: isDark ? "#4A4640" : "#000000" },
+              ]}
+            >
+              <View
+                style={[
+                  styles.mediaGridPlatformBadge,
+                  {
+                    backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
+                    borderColor: isDark ? "#4A4640" : "#000000",
+                  },
+                ]}
+              >
+                <PlatformLogo
+                  platform={resolveItemPlatform(item.source, item.url)}
+                  size={13}
+                />
+              </View>
+
+              <View style={styles.mediaGridDateTag}>
+                <Text style={styles.mediaGridDateText}>
+                  {formatDeadlineDate(item.createdAt, { withDay: false })}
+                </Text>
+              </View>
+            </LinkThumbnail>
+
+            <Text
+              style={[styles.mediaGridTitle, { color: theme.text }]}
+              numberOfLines={1}
+            >
+              {item.title}
+            </Text>
+          </TouchableOpacity>
+        )}
+      />
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   gridSectionContainer: {
+    flex: 1,
     marginTop: 0,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 48,
   },
   gridSectionHeader: {
     marginBottom: 14,
@@ -162,10 +180,9 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   mediaGridRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: "2.2%",
-    rowGap: 14,
+    justifyContent: "flex-start",
+    gap: "2.2%",
+    marginBottom: 14,
   },
   mediaGridItem: {
     width: "31.8%",
