@@ -1,9 +1,8 @@
 import React, { useState, useRef } from "react";
-import { View, Text, StyleSheet, Alert } from "react-native";
-import * as Sharing from "expo-sharing";
-import * as Clipboard from "expo-clipboard";
+import { View, Text, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Share2, Folder, Layers } from "lucide-react-native";
+import { shareCollectionText } from "../../utils/linkActions";
 import { Collection, SavedItem } from "../../types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
@@ -61,28 +60,12 @@ export function ShareCollectionSheet({
       ),
     ].join("\n\n");
 
-    try {
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        // Can share via native dialog
-        await Clipboard.setStringAsync(exportText);
-        Alert.alert(
-          "Tautan Koleksi Disalin",
-          `Daftar ${targetItems.length} simpanan telah disalin ke papan klip untuk dibagikan.`
-        );
-      } else {
-        await Clipboard.setStringAsync(exportText);
-        Alert.alert(
-          "Tautan Koleksi Disalin",
-          `Daftar ${targetItems.length} simpanan telah disalin ke papan klip untuk dibagikan.`
-        );
-      }
-      onClose();
-    } catch {
-      await Clipboard.setStringAsync(exportText);
-      Alert.alert("Berhasil Disalin", "Daftar simpanan telah disalin.");
-      onClose();
-    }
+    await shareCollectionText({
+      collectionName: activeCollection.name,
+      itemCount: targetItems.length,
+      exportText,
+    });
+    onClose();
   };
 
   return (
