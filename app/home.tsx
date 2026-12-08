@@ -30,6 +30,7 @@ import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { Collection, SavedItem, SortOption } from "../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { extractFirstUrl, isFetchableUrl } from "../src/utils/metadataParser";
+import { countUrgentDeadlines } from "../src/utils/deadlineNumberDetector";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import * as Linking from "expo-linking";
 import * as Sharing from "expo-sharing";
@@ -94,14 +95,10 @@ export default function HomeScreen() {
   const [quickUrl, setQuickUrl] = useState("");
 
   // Count of urgent/overdue deadlines for Calendar bubble badge
-  const urgentDeadlinesCount = useMemo(() => {
-    const now = Date.now();
-    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-    return items.filter((it) => {
-      if (!it.deadline) return false;
-      return it.deadline <= now + threeDaysMs;
-    }).length;
-  }, [items]);
+  const urgentDeadlinesCount = useMemo(
+    () => countUrgentDeadlines(items),
+    [items]
+  );
 
   const [showSaveSheet, setShowSaveSheet] = useState(false);
   const [saveInitialUrl, setSaveInitialUrl] = useState("");

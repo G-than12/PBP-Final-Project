@@ -488,3 +488,53 @@ export function getReminderTimingLabel(
       return "Belum diatur";
   }
 }
+
+/**
+ * Counts saved items whose deadline is overdue or within the next 3 days.
+ */
+export function countUrgentDeadlines(
+  items: ReadonlyArray<{ deadline?: number | null }>,
+  now: number = Date.now()
+): number {
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  return items.filter(
+    (it) => typeof it.deadline === "number" && it.deadline <= now + threeDaysMs
+  ).length;
+}
+
+export interface QuickReminderPreset {
+  id: "tomorrow" | "weekend" | "three_days";
+  label: string;
+  timestamp: number;
+}
+
+/**
+ * Computes natural 1-tap reminder timestamps (end-of-day local time) for quick selection.
+ */
+export function getQuickReminderPresets(
+  now: number = Date.now()
+): QuickReminderPreset[] {
+  const base = new Date(now);
+  const makeEndOfDay = (dayOffset: number) => {
+    const d = new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() + dayOffset,
+      23,
+      59,
+      59,
+      999
+    );
+    return d.getTime();
+  };
+
+  const dayOfWeek = base.getDay(); // 0=Sun .. 6=Sat
+  const weekendOffset =
+    dayOfWeek === 6 ? 1 : dayOfWeek === 0 ? 6 : 6 - dayOfWeek;
+
+  return [
+    { id: "tomorrow", label: "Besok", timestamp: makeEndOfDay(1) },
+    { id: "weekend", label: "Akhir pekan", timestamp: makeEndOfDay(weekendOffset) },
+    { id: "three_days", label: "3 hari lagi", timestamp: makeEndOfDay(3) },
+  ];
+}

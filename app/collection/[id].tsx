@@ -49,6 +49,8 @@ import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
 import { NeoDropdownMenuModal } from "../../src/components/ui/NeoDropdownMenuModal";
 import { CollectionEmptyState } from "../../src/components/collection/CollectionEmptyState";
 import { CollectionMenuSheet } from "../../src/components/collection/CollectionMenuSheet";
+import { HomeSpeedDialFab } from "../../src/components/home/HomeSpeedDialFab";
+import { countUrgentDeadlines } from "../../src/utils/deadlineNumberDetector";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ShareCollectionSheet } from "../../src/components/sheets/ShareCollectionSheet";
@@ -261,6 +263,10 @@ export default function CollectionScreen() {
   const deadlineCount = useMemo(
     () => collectionItems.filter((it) => Boolean(it.deadline)).length,
     [collectionItems]
+  );
+  const urgentDeadlinesCount = useMemo(
+    () => countUrgentDeadlines(items),
+    [items]
   );
 
   const quickFilters = useMemo(
@@ -847,17 +853,12 @@ export default function CollectionScreen() {
           </View>
         </Animated.View>
       ) : (
-        <TouchableOpacity
-          style={styles.fabBtn}
-          activeOpacity={0.85}
-          onPress={() => {
-            Haptics.selectionAsync();
-            setShowSaveSheet(true);
-          }}
-          accessibilityLabel="Tambah Simpanan ke Koleksi Ini"
-        >
-          <Plus size={28} color="#000000" strokeWidth={3} />
-        </TouchableOpacity>
+        <HomeSpeedDialFab
+          isDark={isDark}
+          urgentDeadlinesCount={urgentDeadlinesCount}
+          onOpenCalendar={() => router.push("/calendar")}
+          onOpenSaveLink={() => setShowSaveSheet(true)}
+        />
       )}
 
       {/* Collection Options Menu Bottom Sheet */}
@@ -884,9 +885,13 @@ export default function CollectionScreen() {
         defaultCollectionId={currentCollection.id}
         onClose={() => setShowSaveSheet(false)}
         onSave={(data) => {
-          const saved = addLink({ ...data, collectionId: currentCollection.id });
+          const targetColId = data.collectionId || currentCollection.id;
+          const saved = addLink({ ...data, collectionId: targetColId });
           setShowSaveSheet(false);
-          notifyLinkSavedToast(currentCollection.name, () =>
+          const targetColName =
+            collections.find((c) => c.id === saved.collectionId)?.name ||
+            currentCollection.name;
+          notifyLinkSavedToast(targetColName, () =>
             router.push(`/link/${saved.id}`)
           );
         }}
@@ -1507,25 +1512,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "900",
     color: "#000000",
-  },
-  fabBtn: {
-    position: "absolute",
-    bottom: 24,
-    right: 20,
-    width: 58,
-    height: 58,
-    borderRadius: 6,
-    backgroundColor: "#F7CB54",
-    borderWidth: 2,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 4, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 6,
-    zIndex: 99,
   },
   itemsSectionHead: {
     flexDirection: "row",

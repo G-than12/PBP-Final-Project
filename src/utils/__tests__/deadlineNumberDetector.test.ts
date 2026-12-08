@@ -7,6 +7,8 @@ import {
   getDeadlineStatus,
   calculateReminderTimestamp,
   getReminderTimingLabel,
+  countUrgentDeadlines,
+  getQuickReminderPresets,
 } from "../deadlineNumberDetector";
 
 describe("deadlineNumberDetector", () => {
@@ -171,6 +173,37 @@ describe("deadlineNumberDetector", () => {
       assert.equal(getReminderTimingLabel("custom"), "Waktu Kustom");
       assert.equal(getReminderTimingLabel(null), "Belum diatur");
       assert.equal(getReminderTimingLabel(undefined), "Belum diatur");
+    });
+  });
+
+  describe("countUrgentDeadlines & getQuickReminderPresets", () => {
+    it("counts overdue and <= 3 day deadlines and skips items without deadlines", () => {
+      const now = new Date(2026, 11, 8, 10, 0, 0).getTime();
+      const twoDays = now + 2 * 86400000;
+      const fiveDays = now + 5 * 86400000;
+      const overdue = now - 86400000;
+
+      assert.equal(
+        countUrgentDeadlines(
+          [{ deadline: null }, { deadline: twoDays }, { deadline: fiveDays }, { deadline: overdue }],
+          now
+        ),
+        2
+      );
+    });
+
+    it("computes tomorrow, upcoming weekend, and 3-day presets at end of day", () => {
+      // Tuesday Dec 8, 2026 -> tomorrow=Dec 9, weekend(Sat)=Dec 12, +3d=Dec 11
+      const tuesday = new Date(2026, 11, 8, 10, 0, 0).getTime();
+      const presets = getQuickReminderPresets(tuesday);
+      assert.deepEqual(
+        presets.map((p) => [p.id, new Date(p.timestamp).getDate()]),
+        [
+          ["tomorrow", 9],
+          ["weekend", 12],
+          ["three_days", 11],
+        ]
+      );
     });
   });
 });
