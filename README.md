@@ -149,7 +149,7 @@ PBP-Final-Project/
 │   ├── types/
 │   │   └── models.ts                   # Interface TypeScript inti
 │   └── utils/
-│       ├── __tests__/                  # 8 suite unit test (98 test)
+│       ├── __tests__/                  # 8 suite unit test utilitas
 │       ├── backupManager.ts            # Ekspor & picker file cadangan
 │       ├── backupMerge.ts              # Logika merge/replace cadangan JSON
 │       ├── collectionHierarchy.ts      # Validasi 2-level & pembuat tree direktori
@@ -207,6 +207,10 @@ npm start
 npm run android
 npm run ios
 npm run web
+
+# Build & jalankan server Web produksi (menyertakan Expo API Routes)
+npm run export:web
+npm run serve:web
 ```
 
 ---
@@ -214,29 +218,25 @@ npm run web
 ## 🧪 Pengujian & Pemeriksaan Kualitas
 
 ```bash
-# Menjalankan seluruh unit test (8 suite / 98 test)
+# Menjalankan seluruh unit & component test (12 berkas suite / 116 test)
 npm test
 
 # Pemeriksaan tipe TypeScript ketat lintas seluruh proyek
 npx tsc --noEmit
 ```
 
-Cakupan unit test di `src/utils/__tests__/` meliputi:
-- `backupMerge.test.ts` — parsing JSON cadangan, strategi *Merge* vs *Replace*, tombstone, dan pembersihan ID notifikasi asing.
-- `collectionHierarchy.test.ts` — validasi parent 2 tingkat, proteksi siklus, *breadcrumb*, dan pengurutan pohon direktori koleksi.
-- `deadlineNumberDetector.test.ts` — deteksi tanggal dari teks bahasa Indonesia/angka, status tenggat, perhitungan pengingat, dan preset cepat.
-- `errors.test.ts` — ekstraksi aman pesan & kode error bertipe `unknown`.
-- `metadataParser.test.ts` — ekstraksi URL, deteksi platform, dekode entitas, kanonikalisasi duplikat, dan proteksi SSRF (IPv4/IPv6/numeric IP).
-- `reminderPlanner.test.ts` — pemilihan pengingat mendatang yang perlu dijadwalkan ulang.
-- `syncMerge.test.ts` — resolusi konflik `updatedAt` & tombstone, aturan *cooldown* sinkronisasi, isolasi workspace per akun, serta parsing URL recovery.
-- `thumbnailUrl.test.ts` — hashing kunci cache, pemetaan MIME/ekstensi, dan deteksi CDN *volatile*.
+Cakupan pengujian meliputi **12 berkas suite (116 test)**:
+- `src/utils/__tests__/` — `backupMerge`, `collectionHierarchy`, `deadlineNumberDetector`, `errors`, `metadataParser`, `reminderPlanner`, `syncMerge`, dan `thumbnailUrl`.
+- `src/store/__tests__/useSimpanInStore.test.ts` — CRUD koleksi & tautan, proteksi subkoleksi 2 tingkat, *batch actions*, *undo snapshot*, sinkronisasi antrean, dan isolasi workspace akun.
+- `src/services/__tests__/supabaseSync.test.ts` — terjemahan error auth, merge + push lokal/remote Supabase dengan mock client, soft delete tombstone, serta deteksi error skema `deleted_at`.
+- `src/components/__tests__/` — `collectionFilters.test.ts` & `uiComponents.test.tsx` (render SSR `CollectionEmptyState`, `CollectionBatchActionBar`, `CollectionSubfoldersSection`, `NeoButton`, `TagBadge`).
 
 ---
 
 ## 📱 Skenario Demo Presentasi
 
 1. **Onboarding 8 Langkah**: Jelajahi tur interaktif SimpanIn hingga masuk ke Beranda.
-2. **Muat Data Demo**: Buka *Pengaturan → Muat Data Sampel Demo* (atau tombol di Beranda) untuk mengisi koleksi contoh beserta tautan bertenggat dan subkoleksi.
+2. **Muat Data Contoh**: Pada mode pengembangan (`__DEV__`), buka *Pengaturan → Pengembang & Demo → Muat Data Contoh* (di build produksi dapat dibuka dengan mengetuk teks *Versi 2.0.0* sebanyak 5 kali).
 3. **Tambah Link & Struktur Direktori**: Ketuk tombol **`+`** → **Simpan Tautan**, tempel URL, amati pratinjau otomatis + deteksi tanggal, pilih koleksi utama/subkoleksi dari daftar pohon direktori, lalu coba action pill `Sematkan`, `Tag`, `Catatan`, dan `Ingatkan` (`Besok` / `Akhir pekan`).
 4. **Koleksi & Multi-Select**: Buka salah satu koleksi, coba chip filter cepat, toggle Grid/Daftar, serta mode **Pilih** untuk pindah koleksi atau edit tag massal, lalu hapus salah satu item dan uji tombol **Urungkan** pada `NeoToast`.
 5. **Mode Fokus & Kalender**: Buka **Mode Fokus** dari banner Beranda atau menu koleksi untuk menggeser kartu satu per satu hingga layar perayaan, lalu cek jadwal tenggat di **Kalender & Tenggat**.
