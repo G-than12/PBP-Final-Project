@@ -1,6 +1,42 @@
 import { Collection, SavedItem } from "../types/models";
 import { useSimpanInStore } from "../store/useSimpanInStore";
 import { showNeoToast } from "../store/useToastStore";
+import { calculateReminderTimestamp } from "./deadlineNumberDetector";
+import { scheduleDeadlineNotification } from "./notificationManager";
+
+async function rescheduleRestoredDeadlines(snapshots: SavedItem[]): Promise<void> {
+  const state = useSimpanInStore.getState();
+  if (!state.settings.notificationsEnabled) return;
+
+  const now = Date.now();
+  const updates: Array<{ id: string; reminderNotificationId: string | null }> = [];
+
+  for (const snapshot of snapshots) {
+    if (!snapshot.deadline || snapshot.deadline <= now) continue;
+    const timing = snapshot.reminderTiming || "h1";
+    const reminderTimestamp =
+      timing === "custom" && snapshot.customReminderTime
+        ? snapshot.customReminderTime
+        : calculateReminderTimestamp(snapshot.deadline, timing);
+
+    const notifId = await scheduleDeadlineNotification({
+      itemId: snapshot.id,
+      title: snapshot.title,
+      deadlineTimestamp: snapshot.deadline,
+      reminderTimestamp,
+      timing,
+      enabled: true,
+      promptPermission: false,
+    });
+    if (notifId) {
+      updates.push({ id: snapshot.id, reminderNotificationId: notifId });
+    }
+  }
+
+  if (updates.length > 0) {
+    useSimpanInStore.getState().setLocalReminderNotificationIds(updates);
+  }
+}
 
 export function performDeleteLinkWithUndo(item: SavedItem): void {
   performDeleteLinksWithUndo([item]);
@@ -29,6 +65,7 @@ export function performDeleteLinksWithUndo(items: SavedItem[]): void {
     durationMs: 4500,
     onAction: () => {
       useSimpanInStore.getState().restoreDeletedLinks(snapshots);
+      rescheduleRestoredDeadlines(snapshots).catch(() => {});
       showNeoToast({
         message: restoredMsg,
         tone: "info",
