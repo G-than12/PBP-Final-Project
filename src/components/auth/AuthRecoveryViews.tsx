@@ -1,7 +1,21 @@
 import React from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+} from "react-native";
 import * as Haptics from "expo-haptics";
-import { Cloud, KeyRound, Lock, Eye, EyeOff, Mail, RefreshCw } from "lucide-react-native";
+import {
+  Cloud,
+  KeyRound,
+  Lock,
+  Eye,
+  EyeOff,
+  Mail,
+  RefreshCw,
+} from "lucide-react-native";
 import { ThemePalette } from "../../constants/theme";
 import { NeoCard } from "../ui/NeoCard";
 import { NeoButton } from "../ui/NeoButton";
@@ -11,7 +25,11 @@ export interface AuthFeedback {
   text: string;
 }
 
-export function AuthFeedbackBanner({ feedback }: { feedback: AuthFeedback | null }) {
+export function AuthFeedbackBanner({
+  feedback,
+}: {
+  feedback: AuthFeedback | null;
+}) {
   if (!feedback) return null;
   return (
     <View
@@ -22,8 +40,8 @@ export function AuthFeedbackBanner({ feedback }: { feedback: AuthFeedback | null
             feedback.type === "error"
               ? "#FEE2E2"
               : feedback.type === "success"
-              ? "#A6E3D1"
-              : "#FFE7A3",
+                ? "#A6E3D1"
+                : "#FFE7A3",
         },
       ]}
     >

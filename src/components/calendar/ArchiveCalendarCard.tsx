@@ -45,7 +45,11 @@ interface ArchiveCalendarCardProps {
   isDark: boolean;
   onPrevMonth: () => void;
   onNextMonth: () => void;
-  onSelectDate: (dateKey: string, hasActivity: boolean, isAlreadySelected: boolean) => void;
+  onSelectDate: (
+    dateKey: string,
+    hasActivity: boolean,
+    isAlreadySelected: boolean,
+  ) => void;
 }
 
 export function ArchiveCalendarCard({
@@ -86,7 +90,8 @@ export function ArchiveCalendarCard({
             {MONTH_NAMES[currentMonth]} {currentYear}
           </Text>
           <Text style={[styles.monthSubtitleText, { color: theme.textMuted }]}>
-            {monthActivityCount.saved} postingan disimpan · {monthActivityCount.deadlines} tenggat
+            {monthActivityCount.saved} postingan disimpan ·{" "}
+            {monthActivityCount.deadlines} tenggat
           </Text>
         </View>
 
@@ -146,7 +151,11 @@ export function ArchiveCalendarCard({
               activeOpacity={0.8}
               onPress={() => {
                 Haptics.selectionAsync();
-                onSelectDate(cell.dateKey, hasSaved || hasDeadlines, isSelected);
+                onSelectDate(
+                  cell.dateKey,
+                  hasSaved || hasDeadlines,
+                  isSelected,
+                );
               }}
               style={[
                 styles.archiveGridCell,
@@ -184,7 +193,7 @@ export function ArchiveCalendarCard({
                       <PlatformLogo
                         platform={resolveItemPlatform(
                           firstSavedItem.source,
-                          firstSavedItem.url
+                          firstSavedItem.url,
                         )}
                         size={14}
                       />
@@ -204,10 +213,10 @@ export function ArchiveCalendarCard({
                     color: isSelected
                       ? "#000000"
                       : hasSaved
-                      ? "#FFFFFF"
-                      : cell.isCurrentMonth
-                      ? theme.text
-                      : "#B0AAA0",
+                        ? "#FFFFFF"
+                        : cell.isCurrentMonth
+                          ? theme.text
+                          : "#B0AAA0",
                   },
                 ]}
               >
@@ -226,7 +235,9 @@ export function ArchiveCalendarCard({
                 <View
                   style={[
                     styles.cellDeadlineDot,
-                    cellDeadlines.some((d) => d.deadline && d.deadline < Date.now())
+                    cellDeadlines.some(
+                      (d) => d.deadline && d.deadline < Date.now(),
+                    )
                       ? styles.cellDeadlineDotPassed
                       : styles.cellDeadlineDotActive,
                   ]}

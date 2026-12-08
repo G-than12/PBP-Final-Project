@@ -82,7 +82,7 @@ export function AuthCredentialsForm({
   const [tabTrackWidth, setTabTrackWidth] = useState(0);
   const useNative = Platform.OS !== "web";
   const tabSlideAnim = useRef(
-    new Animated.Value(authMode === "register" ? 1 : 0)
+    new Animated.Value(authMode === "register" ? 1 : 0),
   ).current;
 
   const switchModeRef = useRef(onSwitchMode);
@@ -110,7 +110,7 @@ export function AuthCredentialsForm({
           switchModeRef.current("login");
         }
       },
-    })
+    }),
   ).current;
 
   const tabPillWidth = Math.max(0, (tabTrackWidth - 4) / 2);
@@ -135,11 +135,15 @@ export function AuthCredentialsForm({
       </NeoButton>
 
       <View style={styles.orDividerRow}>
-        <View style={[styles.orDividerLine, { backgroundColor: theme.border }]} />
+        <View
+          style={[styles.orDividerLine, { backgroundColor: theme.border }]}
+        />
         <Text style={[styles.orDividerText, { color: theme.textMuted }]}>
           atau dengan email
         </Text>
-        <View style={[styles.orDividerLine, { backgroundColor: theme.border }]} />
+        <View
+          style={[styles.orDividerLine, { backgroundColor: theme.border }]}
+        />
       </View>
 
       {/* Segmented Mode Switcher with Sliding Pill */}
@@ -200,7 +204,9 @@ export function AuthCredentialsForm({
             <Text
               style={[
                 styles.tabText,
-                { color: authMode === "register" ? "#000000" : theme.textMuted },
+                {
+                  color: authMode === "register" ? "#000000" : theme.textMuted,
+                },
               ]}
             >
               Daftar Akun
@@ -234,7 +240,9 @@ export function AuthCredentialsForm({
         </View>
 
         <View style={styles.passwordLabelRow}>
-          <Text style={[styles.inputLabel, { color: theme.text, marginBottom: 0 }]}>
+          <Text
+            style={[styles.inputLabel, { color: theme.text, marginBottom: 0 }]}
+          >
             Kata Sandi
           </Text>
           {authMode === "login" && (
@@ -303,10 +311,10 @@ export function AuthCredentialsForm({
             {isLoading
               ? "Memproses..."
               : authMode === "login" && lockoutSeconds > 0
-              ? `Tunggu ${lockoutSeconds} detik...`
-              : authMode === "login"
-              ? "Masuk & Sinkronkan"
-              : "Daftar Sekarang"}
+                ? `Tunggu ${lockoutSeconds} detik...`
+                : authMode === "login"
+                  ? "Masuk & Sinkronkan"
+                  : "Daftar Sekarang"}
           </NeoButton>
         </View>
       </NeoCard>
