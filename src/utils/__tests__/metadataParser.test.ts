@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   isImageUrl,
+  isPrivateOrBlockedHost,
   extractFirstUrl,
   normalizeUrl,
   isFetchableUrl,
@@ -260,6 +261,32 @@ describe("metadataParser", () => {
       // Distinct post / video IDs must not collide
       assert.equal(findDuplicateItemByUrl(items, "https://instagram.com/p/abcdef/"), null);
       assert.equal(findDuplicateItemByUrl(items, "https://youtu.be/VideoTwo22"), null);
+    });
+  });
+
+  describe("isPrivateOrBlockedHost (SSRF protection)", () => {
+    it("blocks localhost, private IPv4, cloud metadata, numeric/hex IP, and private IPv6 hosts", () => {
+      assert.equal(isPrivateOrBlockedHost("localhost"), true);
+      assert.equal(isPrivateOrBlockedHost("app.localhost"), true);
+      assert.equal(isPrivateOrBlockedHost("service.internal"), true);
+      assert.equal(isPrivateOrBlockedHost("127.0.0.1"), true);
+      assert.equal(isPrivateOrBlockedHost("169.254.169.254"), true);
+      assert.equal(isPrivateOrBlockedHost("100.64.0.1"), true);
+      assert.equal(isPrivateOrBlockedHost("192.168.1.10"), true);
+      assert.equal(isPrivateOrBlockedHost("2130706433"), true);
+      assert.equal(isPrivateOrBlockedHost("0x7f000001"), true);
+      assert.equal(isPrivateOrBlockedHost("[::1]"), true);
+      assert.equal(isPrivateOrBlockedHost("[::ffff:127.0.0.1]"), true);
+      assert.equal(isPrivateOrBlockedHost("[::ffff:7f00:1]"), true);
+      assert.equal(isPrivateOrBlockedHost("fd12:3456:789a::1"), true);
+      assert.equal(isPrivateOrBlockedHost("fe80::1"), true);
+    });
+
+    it("allows public domain names and public IP addresses", () => {
+      assert.equal(isPrivateOrBlockedHost("instagram.com"), false);
+      assert.equal(isPrivateOrBlockedHost("www.youtube.com"), false);
+      assert.equal(isPrivateOrBlockedHost("8.8.8.8"), false);
+      assert.equal(isPrivateOrBlockedHost("2606:4700:4700::1111"), false);
     });
   });
 });
