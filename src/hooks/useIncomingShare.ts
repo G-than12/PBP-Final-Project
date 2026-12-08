@@ -10,6 +10,7 @@ import {
   parseUrlMetadata,
 } from "../utils/metadataParser";
 import { useSimpanInStore } from "../store/useSimpanInStore";
+import { getErrorMessage } from "../utils/errors";
 
 export interface IncomingShareResult {
   url: string;
@@ -105,7 +106,7 @@ export function useIncomingShare(
   useEffect(() => {
     if (hasShareIntent) {
       const candidate =
-        (shareIntent as any)?.value ||
+        (shareIntent as { value?: string } | null)?.value ||
         shareIntent?.text ||
         shareIntent?.webUrl ||
         "";
@@ -212,9 +213,9 @@ export function useIncomingShare(
         }
 
         return "found";
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (Platform.OS === "web") {
-          if (err?.message === "INSECURE_CONTEXT") {
+          if (getErrorMessage(err, "") === "INSECURE_CONTEXT") {
             if (!promptDismissedRef.current) {
               setClipboardStatus("insecure_context");
             }

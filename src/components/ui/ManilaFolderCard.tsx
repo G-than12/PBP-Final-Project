@@ -65,8 +65,13 @@ export function ManilaFolderCard({
   const handleLongPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (onLongPress) {
-      if (cardRef.current && (cardRef.current as any).measureInWindow) {
-        (cardRef.current as any).measureInWindow(
+      const cardNode = cardRef.current as {
+        measureInWindow?: (
+          cb: (x: number, y: number, width: number, height: number) => void
+        ) => void;
+      } | null;
+      if (cardNode?.measureInWindow) {
+        cardNode.measureInWindow(
           (x: number, y: number, width: number, height: number) => {
             if (width > 0 && height > 0) {
               onLongPress({ x, y, width, height });

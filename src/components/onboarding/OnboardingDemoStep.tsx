@@ -28,14 +28,17 @@ import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_LG } from "../../constants/theme";
 import { SimpanInMascot } from "../ui/SimpanInMascot";
 import { NeoButton } from "../ui/NeoButton";
 import { PlatformLogo } from "../ui/PlatformLogo";
-import { OnboardingHeader } from "./OnboardingChrome";
+import {
+  OnboardingHeader,
+  type OnboardingSlideAnimatedStyle,
+} from "./OnboardingChrome";
 
 const ONBOARDING_RECIPE_IMG = require("../../../assets/onboarding-recipe.jpg");
 
 interface OnboardingDemoStepProps {
   step: number;
   isDark: boolean;
-  animatedSlideStyle: any;
+  animatedSlideStyle: OnboardingSlideAnimatedStyle;
   onBack: () => void;
   onSkip: () => void;
   onNext: () => void;

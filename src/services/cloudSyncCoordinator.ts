@@ -6,6 +6,7 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
 } from "../lib/supabase";
+import { getErrorMessage } from "../utils/errors";
 import { useSimpanInStore, SYSTEM_COLLECTION } from "../store/useSimpanInStore";
 import {
   applyRecoverySessionFromUrl,
@@ -79,8 +80,15 @@ export function hasOAuthCallbackUrl(): boolean {
   return false;
 }
 
+interface PersistApi {
+  hasHydrated?: () => boolean;
+  onFinishHydration?: (cb: () => void) => (() => void) | undefined;
+}
+
 async function waitForStoreHydration(): Promise<void> {
-  const persistApi = (useSimpanInStore as any).persist;
+  const persistApi = (
+    useSimpanInStore as typeof useSimpanInStore & { persist?: PersistApi }
+  ).persist;
   if (!persistApi || typeof persistApi.hasHydrated !== "function") {
     return;
   }
@@ -88,7 +96,7 @@ async function waitForStoreHydration(): Promise<void> {
     return;
   }
   await new Promise<void>((resolve) => {
-    const unsub = persistApi.onFinishHydration(() => {
+    const unsub = persistApi.onFinishHydration?.(() => {
       unsub?.();
       resolve();
     });
@@ -356,14 +364,14 @@ export async function flushPendingSyncQueue(forceAll = false): Promise<void> {
             status: "success",
             syncedTimestamp: mutation.timestamp,
           });
-      } catch (err: any) {
+      } catch (err: unknown) {
         useSimpanInStore
           .getState()
           .recordQueueMutationResult(mutation.key, {
             status: "failed",
             attemptTimestamp: mutation.timestamp,
             failedAt: Date.now(),
-            errorMessage: err?.message || "Gagal menyinkronkan ke cloud.",
+            errorMessage: getErrorMessage(err, "Gagal menyinkronkan ke cloud."),
           });
       }
     }

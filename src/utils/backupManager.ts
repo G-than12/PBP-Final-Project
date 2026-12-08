@@ -3,6 +3,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
 import { SYSTEM_COLLECTION, useSimpanInStore } from "../store/useSimpanInStore";
+import { getErrorMessage } from "./errors";
 import {
   BackupImportMode,
   ParsedBackupData,
@@ -122,11 +123,11 @@ export async function pickBackupFile(): Promise<PickedBackupResult> {
 
     const parsed = parseBackupJson(content, SYSTEM_COLLECTION);
     return { canceled: false, data: parsed };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Failed to pick or parse backup:", err);
     return {
       canceled: false,
-      error: err?.message || "Gagal membaca berkas cadangan",
+      error: getErrorMessage(err, "Gagal membaca berkas cadangan"),
     };
   }
 }
@@ -169,12 +170,12 @@ export async function importBackup(options?: {
     }
 
     return applyBackupImport(picked.data, options?.mode ?? "merge");
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Failed to import backup:", err);
     return {
       success: false,
       count: 0,
-      error: err?.message || "Gagal membaca berkas cadangan",
+      error: getErrorMessage(err, "Gagal membaca berkas cadangan"),
     };
   }
 }

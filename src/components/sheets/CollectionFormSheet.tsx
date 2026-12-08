@@ -16,6 +16,7 @@ import {
   FOLDER_ICONS,
   THEME_LIGHT,
   THEME_DARK,
+  WEB_INPUT_RESET,
 } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 import { NeoBottomSheet } from "../ui/NeoBottomSheet";
@@ -361,7 +362,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     paddingHorizontal: 12,
     fontSize: 14,
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    ...WEB_INPUT_RESET,
   },
   colorGrid: {
     flexDirection: "row",

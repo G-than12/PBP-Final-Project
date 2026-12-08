@@ -1,5 +1,7 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+
+export type OnboardingSlideAnimatedStyle = React.ComponentProps<typeof Animated.View>["style"];
 import { ChevronLeft } from "lucide-react-native";
 import { NEO_SHADOW_SM, THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 

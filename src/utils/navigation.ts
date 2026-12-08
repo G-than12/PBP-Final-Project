@@ -1,3 +1,5 @@
+import type { Href } from "expo-router";
+
 /**
  * Safely navigates back if there is a screen in history,
  * otherwise falls back to a default route (e.g. /home or /settings)
@@ -7,9 +9,9 @@ export function safeBack(
   router: {
     canGoBack: () => boolean;
     back: () => void;
-    replace: (href: any) => void;
+    replace: (href: Href) => void;
   },
-  fallback: string = "/home"
+  fallback: Href = "/home"
 ) {
   if (router.canGoBack()) {
     router.back();

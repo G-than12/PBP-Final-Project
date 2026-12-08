@@ -10,6 +10,7 @@ import {
   Image,
   PanResponder,
   Easing,
+  type ViewStyle,
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -18,7 +19,11 @@ import { Check, RotateCcw } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_SM, NEO_SHADOW_LG } from "../../constants/theme";
 import { NeoButton } from "../ui/NeoButton";
 import { PlatformLogo } from "../ui/PlatformLogo";
-import { OnboardingHeader, OnboardingPaginationDots } from "./OnboardingChrome";
+import {
+  OnboardingHeader,
+  OnboardingPaginationDots,
+  type OnboardingSlideAnimatedStyle,
+} from "./OnboardingChrome";
 
 const ONBOARDING_RECIPE_IMG = require("../../../assets/onboarding-recipe.jpg");
 const ONBOARDING_READING_NOOK_IMG = require("../../../assets/onboarding-reading-nook.jpg");
@@ -54,7 +59,7 @@ const FOCUS_ITEMS = [
 interface OnboardingFocusStepProps {
   step: number;
   isDark: boolean;
-  animatedSlideStyle: any;
+  animatedSlideStyle: OnboardingSlideAnimatedStyle;
   onBack: () => void;
   onSkip: () => void;
   onNext: () => void;
@@ -660,7 +665,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     ...(Platform.OS === "web"
-      ? ({ userSelect: "none", touchAction: "pan-y" } as any)
+      ? ({ userSelect: "none", touchAction: "pan-y" } as unknown as ViewStyle)
       : {}),
   },
   focusStackedBack: {

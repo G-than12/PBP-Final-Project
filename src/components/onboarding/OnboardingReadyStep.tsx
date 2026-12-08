@@ -11,12 +11,16 @@ import {
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_SM } from "../../constants/theme";
 import { SimpanInMascot } from "../ui/SimpanInMascot";
 import { NeoButton } from "../ui/NeoButton";
-import { OnboardingHeader, OnboardingPaginationDots } from "./OnboardingChrome";
+import {
+  OnboardingHeader,
+  OnboardingPaginationDots,
+  type OnboardingSlideAnimatedStyle,
+} from "./OnboardingChrome";
 
 interface OnboardingReadyStepProps {
   step: number;
   isDark: boolean;
-  animatedSlideStyle: any;
+  animatedSlideStyle: OnboardingSlideAnimatedStyle;
   onBack: () => void;
   onSkip: () => void;
   onFinish: () => void;

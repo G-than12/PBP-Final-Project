@@ -3,6 +3,7 @@ import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { Collection, SavedItem, AppSettings, SyncTombstone } from "../types/models";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
+import { getErrorCode, getErrorMessage } from "../utils/errors";
 import {
   RemoteCollectionRecord,
   RemoteItemRecord,
@@ -29,9 +30,42 @@ const DEFAULT_SYSTEM_COLLECTION: Collection = {
   createdAt: 1700000000000,
 };
 
-function isMissingDeletedAtColumnError(err: any): boolean {
-  const code = String(err?.code || "").toUpperCase();
-  const msg = String(err?.message || "").toLowerCase();
+interface RemoteCollectionRow {
+  id: string;
+  name?: string | null;
+  color?: string | null;
+  icon?: string | null;
+  is_system?: boolean | null;
+  parent_id?: string | null;
+  created_at?: string | number | null;
+  updated_at?: string | number | null;
+  deleted_at?: string | number | null;
+}
+
+interface RemoteItemRow {
+  id: string;
+  url: string;
+  title?: string | null;
+  description?: string | null;
+  source?: string | null;
+  collection_id?: string | null;
+  is_pinned?: boolean | null;
+  is_reviewed?: boolean | null;
+  tags?: string[] | null;
+  notes?: string | null;
+  image?: string | null;
+  author?: string | null;
+  deadline?: string | number | null;
+  reminder_timing?: SavedItem["reminderTiming"] | null;
+  custom_reminder_time?: string | number | null;
+  created_at?: string | number | null;
+  updated_at?: string | number | null;
+  deleted_at?: string | number | null;
+}
+
+function isMissingDeletedAtColumnError(err: unknown): boolean {
+  const code = getErrorCode(err).toUpperCase();
+  const msg = getErrorMessage(err, "").toLowerCase();
   return (
     msg.includes("deleted_at") &&
     (code === "42703" ||
@@ -41,7 +75,7 @@ function isMissingDeletedAtColumnError(err: any): boolean {
   );
 }
 
-function mapSupabaseSyncError(err: any): Error {
+function mapSupabaseSyncError(err: unknown): Error {
   if (isMissingDeletedAtColumnError(err)) {
     return new Error(
       "Kolom deleted_at belum ada di tabel Supabase. Jalankan ulang file supabase/schema.sql di SQL Editor Supabase."
@@ -49,7 +83,7 @@ function mapSupabaseSyncError(err: any): Error {
   }
   return err instanceof Error
     ? err
-    : new Error(err?.message || "Terjadi kesalahan sinkronisasi cloud.");
+    : new Error(getErrorMessage(err, "Terjadi kesalahan sinkronisasi cloud."));
 }
 
 function mapCollectionToRow(
@@ -77,7 +111,7 @@ function mapCollectionToRow(
   };
 }
 
-function mapRowToCollectionRecord(row: any): RemoteCollectionRecord {
+function mapRowToCollectionRecord(row: RemoteCollectionRow): RemoteCollectionRecord {
   const createdAt = parseTimestampMs(row.created_at) ?? Date.now();
   const deletedAt = parseTimestampMs(row.deleted_at);
   const updatedAt = parseTimestampMs(row.updated_at) ?? deletedAt ?? createdAt;
@@ -133,7 +167,7 @@ function mapItemToRow(
   };
 }
 
-function mapRowToItemRecord(row: any): RemoteItemRecord {
+function mapRowToItemRecord(row: RemoteItemRow): RemoteItemRecord {
   const createdAt = parseTimestampMs(row.created_at) ?? Date.now();
   const deletedAt = parseTimestampMs(row.deleted_at);
   const updatedAt = parseTimestampMs(row.updated_at) ?? deletedAt ?? createdAt;
@@ -432,8 +466,9 @@ export async function applyRecoverySessionFromUrl(url: string): Promise<boolean>
   return parsed.isRecovery;
 }
 
-export function translateAuthError(err: any): string {
-  const msg = String(err?.message || "").toLowerCase();
+export function translateAuthError(err: unknown): string {
+  const rawMessage = getErrorMessage(err, "");
+  const msg = rawMessage.toLowerCase();
   if (msg.includes("invalid login credentials")) {
     return "Email atau kata sandi salah.";
   }
@@ -467,7 +502,7 @@ export function translateAuthError(err: any): string {
   if (msg.includes("unable to validate email") || msg.includes("invalid email")) {
     return "Format email tidak valid.";
   }
-  return err?.message || "Terjadi kesalahan. Periksa koneksi internet dan coba lagi.";
+  return rawMessage || "Terjadi kesalahan. Periksa koneksi internet dan coba lagi.";
 }
 
 export async function signOutSupabase(): Promise<void> {

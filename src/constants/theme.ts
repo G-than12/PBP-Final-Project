@@ -1,3 +1,10 @@
+import { Platform, type TextStyle } from "react-native";
+
+export const WEB_INPUT_RESET: TextStyle =
+  Platform.OS === "web"
+    ? ({ outlineStyle: "none" } as unknown as TextStyle)
+    : {};
+
 export const NEO_SHADOW = {
   shadowColor: "#000000",
   shadowOffset: { width: 3, height: 3 },
