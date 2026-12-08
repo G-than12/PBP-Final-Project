@@ -19,6 +19,7 @@ import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { safeBack } from "../src/utils/navigation";
 import { getErrorMessage } from "../src/utils/errors";
+import { showNeoToast } from "../src/store/useToastStore";
 import {
   getConfiguredSupabaseUrl,
   getSupabaseClient,
@@ -142,25 +143,51 @@ export default function AuthScreen() {
     }
   };
 
-  const finalizeAuthenticatedUser = useCallback(
-    async (user: SupabaseUserInfo) => {
-      if (completingOAuthRef.current) return;
-      completingOAuthRef.current = true;
-      try {
+  const completeAuthWorkspaceAndToast = useCallback(
+    async (user: SupabaseUserInfo, message: string) => {
+      if (user.id) {
         prepareWorkspaceForAuthenticatedUser(
           user.id,
           getConfiguredSupabaseUrl()
         );
-        setCloudSync(true);
-        await runFullCloudSync({ enableCloudSync: true });
+      }
+      setCloudSync(true);
+      await runFullCloudSync({ enableCloudSync: true });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showNeoToast({
+        message,
+        tone: "success",
+        durationMs: 3400,
+      });
+      finishAuthNavigation();
+    },
+    [
+      finishAuthNavigation,
+      prepareWorkspaceForAuthenticatedUser,
+      setCloudSync,
+    ]
+  );
+
+  const finalizeAuthenticatedUser = useCallback(
+    async (user: SupabaseUserInfo, provider: "google" | "oauth" = "oauth") => {
+      if (completingOAuthRef.current) return;
+      completingOAuthRef.current = true;
+      try {
         if (Platform.OS === "web" && typeof window !== "undefined") {
           const cleanUrl = `${window.location.pathname}${
             fromOnboarding ? "?from=onboarding" : ""
           }`;
           window.history.replaceState(null, "", cleanUrl);
         }
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        finishAuthNavigation();
+        const msg =
+          provider === "google"
+            ? user.email
+              ? `Berhasil masuk dengan Google (${user.email})`
+              : "Berhasil masuk dengan Google"
+            : user.email
+            ? `Berhasil masuk sebagai ${user.email}`
+            : "Berhasil masuk · Cloud tersinkron";
+        await completeAuthWorkspaceAndToast(user, msg);
       } catch (err: unknown) {
         completingOAuthRef.current = false;
         showFeedback("error", "Sinkronisasi Gagal", translateAuthError(err));
@@ -168,12 +195,7 @@ export default function AuthScreen() {
         setIsGoogleLoading(false);
       }
     },
-    [
-      finishAuthNavigation,
-      fromOnboarding,
-      prepareWorkspaceForAuthenticatedUser,
-      setCloudSync,
-    ]
+    [completeAuthWorkspaceAndToast, fromOnboarding]
   );
 
   useEffect(() => {
@@ -202,7 +224,7 @@ export default function AuthScreen() {
         completeOAuthSessionFromUrl(window.location.href)
           .then((user) => {
             if (user) {
-              return finalizeAuthenticatedUser(user);
+              return finalizeAuthenticatedUser(user, "google");
             }
             setIsGoogleLoading(false);
           })
@@ -235,10 +257,17 @@ export default function AuthScreen() {
         !isSubmittingEmailRef.current &&
         !isPasswordRecoveryPending()
       ) {
-        void finalizeAuthenticatedUser({
-          id: session.user.id,
-          email: session.user.email || "",
-        });
+        const provider =
+          session.user.app_metadata?.provider === "google"
+            ? "google"
+            : "oauth";
+        void finalizeAuthenticatedUser(
+          {
+            id: session.user.id,
+            email: session.user.email || "",
+          },
+          provider
+        );
       }
     });
     return () => data.subscription.unsubscribe();
@@ -287,7 +316,7 @@ export default function AuthScreen() {
     try {
       const res = await signInWithGoogleSupabase({ fromOnboarding });
       if (res.status === "signed_in") {
-        await finalizeAuthenticatedUser(res.user);
+        await finalizeAuthenticatedUser(res.user, "google");
       } else if (res.status === "cancelled") {
         setIsGoogleLoading(false);
       }
@@ -344,14 +373,12 @@ export default function AuthScreen() {
         const signedInUser = await signInWithSupabase(email, password);
         setFailedAttempts(0);
         setLockoutSeconds(0);
-        prepareWorkspaceForAuthenticatedUser(
-          signedInUser.id,
-          getConfiguredSupabaseUrl()
+        await completeAuthWorkspaceAndToast(
+          signedInUser,
+          signedInUser.email
+            ? `Berhasil masuk sebagai ${signedInUser.email}`
+            : "Berhasil masuk · Cloud tersinkron"
         );
-        setCloudSync(true);
-        await runFullCloudSync({ enableCloudSync: true });
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        finishAuthNavigation();
       } else {
         const res = await signUpWithSupabase(email, password);
         if (res.needsEmailConfirmation) {
@@ -364,14 +391,12 @@ export default function AuthScreen() {
             `Kode verifikasi 6 digit telah dikirim ke ${email.trim()}. Cek kotak masuk atau folder Spam.`
           );
         } else if (res.user) {
-          prepareWorkspaceForAuthenticatedUser(
-            res.user.id,
-            getConfiguredSupabaseUrl()
+          await completeAuthWorkspaceAndToast(
+            res.user,
+            res.user.email
+              ? `Akun dibuat & masuk sebagai ${res.user.email}`
+              : "Akun berhasil dibuat · Cloud aktif"
           );
-          setCloudSync(true);
-          await runFullCloudSync({ enableCloudSync: true });
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          finishAuthNavigation();
         } else {
           showFeedback(
             "error",
@@ -441,14 +466,12 @@ export default function AuthScreen() {
     setIsLoading(true);
     try {
       const verifiedUser = await verifySignupOtp(email, cleanOtp);
-      prepareWorkspaceForAuthenticatedUser(
-        verifiedUser.id,
-        getConfiguredSupabaseUrl()
+      await completeAuthWorkspaceAndToast(
+        verifiedUser,
+        verifiedUser.email
+          ? `Email terverifikasi · Masuk sebagai ${verifiedUser.email}`
+          : "Email terverifikasi · Berhasil masuk"
       );
-      setCloudSync(true);
-      await runFullCloudSync({ enableCloudSync: true });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      finishAuthNavigation();
     } catch (err: unknown) {
       showFeedback("error", "Verifikasi Gagal", translateAuthError(err));
     } finally {
@@ -611,16 +634,12 @@ export default function AuthScreen() {
     try {
       const updatedUser = await updateSupabasePassword(newPassword);
       setPasswordRecoveryPending(false);
-      if (updatedUser.id) {
-        prepareWorkspaceForAuthenticatedUser(
-          updatedUser.id,
-          getConfiguredSupabaseUrl()
-        );
-      }
-      setCloudSync(true);
-      await runFullCloudSync({ enableCloudSync: true });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      finishAuthNavigation();
+      await completeAuthWorkspaceAndToast(
+        updatedUser,
+        updatedUser.email
+          ? `Kata sandi diperbarui · Masuk sebagai ${updatedUser.email}`
+          : "Kata sandi diperbarui · Berhasil masuk"
+      );
     } catch (err: unknown) {
       showFeedback("error", "Gagal Memperbarui Sandi", translateAuthError(err));
     } finally {

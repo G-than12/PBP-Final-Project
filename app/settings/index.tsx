@@ -133,6 +133,11 @@ export default function SettingsMainScreen() {
     setShowSignOutConfirm(false);
     await signOutAndClearLocalWorkspace();
     setAccountUser(null);
+    showNeoToast({
+      message: "Berhasil keluar dari akun",
+      tone: "info",
+      durationMs: 2600,
+    });
   };
 
   const theme = isDark ? THEME_DARK : THEME_LIGHT;

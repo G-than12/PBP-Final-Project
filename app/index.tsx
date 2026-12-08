@@ -6,6 +6,7 @@ import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { getConfiguredSupabaseUrl } from "../src/lib/supabase";
 import { getCurrentSupabaseUser } from "../src/services/supabaseSync";
+import { showNeoToast } from "../src/store/useToastStore";
 import {
   hasOAuthCallbackUrl,
   isPasswordRecoveryPending,
@@ -38,6 +39,13 @@ export default function SplashScreen() {
             );
             store.setCloudSync(true);
             await runFullCloudSync({ enableCloudSync: true });
+            showNeoToast({
+              message: user.email
+                ? `Berhasil masuk (${user.email})`
+                : "Berhasil masuk & data tersinkron",
+              tone: "success",
+              durationMs: 3400,
+            });
             if (active) router.replace("/home");
             return;
           }

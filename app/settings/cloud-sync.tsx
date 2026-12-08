@@ -102,6 +102,11 @@ export default function CloudSyncScreen() {
     setShowSignOutConfirm(false);
     await signOutAndClearLocalWorkspace();
     setUser(null);
+    showNeoToast({
+      message: "Berhasil keluar dari akun",
+      tone: "info",
+      durationMs: 2600,
+    });
   };
 
   const handleToggleSync = (val: boolean) => {
