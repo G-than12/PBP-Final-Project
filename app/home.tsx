@@ -27,19 +27,18 @@ import {
   History,
 } from "lucide-react-native";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
-import { Collection, SavedItem, SortOption } from "../src/types/models";
+import { SortOption } from "../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { extractFirstUrl, isFetchableUrl } from "../src/utils/metadataParser";
 import { countUrgentDeadlines } from "../src/utils/deadlineNumberDetector";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
-import * as Linking from "expo-linking";
-import * as Sharing from "expo-sharing";
-import { Alert } from "react-native";
 import { ManilaFolderCard } from "../src/components/ui/ManilaFolderCard";
-import { FolderQuickActionModal, FolderActionTarget } from "../src/components/ui/FolderQuickActionModal";
-import { ItemQuickActionModal, ItemActionTarget } from "../src/components/ui/ItemQuickActionModal";
-import { NeoConfirmModal } from "../src/components/ui/NeoConfirmModal";
 import { NeoDropdownMenuModal } from "../src/components/ui/NeoDropdownMenuModal";
+import {
+  QuickActionModalsHost,
+  FolderActionTarget,
+  ItemActionTarget,
+} from "../src/components/shared/QuickActionModalsHost";
 import {
   DetectedClipboardBanner,
   ClipboardPermissionBanner,
@@ -47,15 +46,8 @@ import {
 import { HomeSpeedDialFab } from "../src/components/home/HomeSpeedDialFab";
 import { SaveLinkSheet } from "../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../src/components/sheets/CollectionFormSheet";
-import { ShareCollectionSheet } from "../src/components/sheets/ShareCollectionSheet";
 import { useIncomingShare } from "../src/hooks/useIncomingShare";
-import {
-  notifyLinkCopiedToast,
-  notifyLinkSavedToast,
-  notifyTogglePinToast,
-  performDeleteCollectionWithUndo,
-  performDeleteLinkWithUndo,
-} from "../src/utils/feedbackActions";
+import { notifyLinkSavedToast } from "../src/utils/feedbackActions";
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -89,8 +81,6 @@ export default function HomeScreen() {
 
   const addLink = useSimpanInStore((state) => state.addLink);
   const addCollection = useSimpanInStore((state) => state.addCollection);
-  const updateCollection = useSimpanInStore((state) => state.updateCollection);
-  const togglePin = useSimpanInStore((state) => state.togglePin);
 
   const [quickUrl, setQuickUrl] = useState("");
 
@@ -131,37 +121,9 @@ export default function HomeScreen() {
     }, [checkClipboardForUrl])
   );
 
-  // Quick Action Modal states on folder long-press
+  // Quick Action Modal targets on folder / item long-press
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
-  const [editingCollection, setEditingCollection] = useState<Collection | null>(null);
-  const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
-  const [deletingCollection, setDeletingCollection] = useState<Collection | null>(null);
-
-  // Quick Action Modal states on item long-press
   const [itemActionTarget, setItemActionTarget] = useState<ItemActionTarget | null>(null);
-  const [deletingItem, setDeletingItem] = useState<SavedItem | null>(null);
-
-  const handleOpenLink = async (item: SavedItem) => {
-    try {
-      await Linking.openURL(item.url);
-    } catch {
-      Alert.alert("Error", "Tidak dapat membuka tautan.");
-    }
-  };
-
-  const handleShareItem = async (item: SavedItem) => {
-    try {
-      if (Platform.OS !== "web" && (await Sharing.isAvailableAsync())) {
-        await Sharing.shareAsync(item.url);
-      } else {
-        await Clipboard.setStringAsync(item.url);
-        notifyLinkCopiedToast();
-      }
-    } catch {
-      await Clipboard.setStringAsync(item.url);
-      notifyLinkCopiedToast();
-    }
-  };
 
   const unreviewedCount = useMemo(() => {
     return items.filter((i) => !i.isReviewed).length;
@@ -271,6 +233,7 @@ export default function HomeScreen() {
             Haptics.selectionAsync();
             router.push("/settings");
           }}
+          accessibilityRole="button"
           accessibilityLabel="Pengaturan"
         >
           <Settings size={20} color={theme.text} />
@@ -294,11 +257,17 @@ export default function HomeScreen() {
               Haptics.selectionAsync();
               setShowCollectionSheet(true);
             }}
+            accessibilityRole="button"
             accessibilityLabel="Tambah Koleksi"
           >
             <Folder size={18} color={theme.text} />
             <View style={styles.plusMiniBadge}>
-              <Text style={[styles.plusMiniBadgeText, { color: theme.text }]}>+</Text>
+              <Text
+                style={[styles.plusMiniBadgeText, { color: theme.text }]}
+                maxFontSizeMultiplier={1.15}
+              >
+                +
+              </Text>
             </View>
           </TouchableOpacity>
 
@@ -312,7 +281,8 @@ export default function HomeScreen() {
               Haptics.selectionAsync();
               router.push("/search");
             }}
-            accessibilityLabel="Cari"
+            accessibilityRole="button"
+            accessibilityLabel="Cari simpanan dan koleksi"
           >
             <Search size={19} color={theme.text} />
           </TouchableOpacity>
@@ -369,7 +339,9 @@ export default function HomeScreen() {
           <TouchableOpacity
             style={styles.quickSavePasteBtn}
             onPress={handleQuickPaste}
-            accessibilityLabel="Salin dari Papan Klip"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Tempel link dari papan klip"
           >
             <ClipboardIcon size={18} color={theme.textMuted} />
           </TouchableOpacity>
@@ -388,6 +360,8 @@ export default function HomeScreen() {
           <TouchableOpacity
             style={styles.quickSaveActionBtn}
             onPress={handleQuickSubmit}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            accessibilityRole="button"
             accessibilityLabel="Simpan Tautan"
           >
             <Plus size={20} color="#000000" strokeWidth={3} />
@@ -409,6 +383,8 @@ export default function HomeScreen() {
               Haptics.selectionAsync();
               router.push("/focus");
             }}
+            accessibilityRole="button"
+            accessibilityLabel={`Tinjau ${unreviewedCount} simpanan baru di Mode Fokus`}
           >
             <View style={styles.reviewIconSquare}>
               <Bell size={18} color="#FFFFFF" strokeWidth={2.5} />
@@ -439,9 +415,15 @@ export default function HomeScreen() {
                   },
                 ]}
                 onPress={openSortMenu}
-                accessibilityLabel="Buka menu urutan koleksi"
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel="Urutkan koleksi"
+                accessibilityState={{ expanded: sortMenuVisible }}
               >
-                <Text style={[styles.sortPillText, { color: theme.text }]}>
+                <Text
+                  style={[styles.sortPillText, { color: theme.text }]}
+                  maxFontSizeMultiplier={1.25}
+                >
                   {sortOption === "newest"
                     ? "Terbaru"
                     : sortOption === "oldest"
@@ -581,95 +563,11 @@ export default function HomeScreen() {
         }}
       />
 
-      {/* Folder Quick Action Modal on Long Press */}
-      <FolderQuickActionModal
-        visible={!!actionTarget}
-        target={actionTarget}
-        onClose={() => setActionTarget(null)}
-        onEdit={(col) => setEditingCollection(col)}
-        onShare={(col) => setSharingCollection(col)}
-        onDelete={(col) => setDeletingCollection(col)}
-        onOpen={(col) => router.push(`/collection/${col.id}`)}
-      />
-
-      {/* Share Collection Sheet */}
-      <ShareCollectionSheet
-        visible={!!sharingCollection}
-        collection={sharingCollection}
-        items={items}
-        subcollections={
-          sharingCollection
-            ? collections.filter((c) => c.parentId === sharingCollection.id)
-            : []
-        }
-        onClose={() => setSharingCollection(null)}
-      />
-
-      {/* Edit Collection Sheet */}
-      <CollectionFormSheet
-        visible={!!editingCollection}
-        editingCollection={editingCollection}
-        existingCollections={collections}
-        onClose={() => setEditingCollection(null)}
-        onSave={(data) => {
-          if (editingCollection) {
-            updateCollection(editingCollection.id, data);
-          }
-          setEditingCollection(null);
-        }}
-      />
-
-      {/* Delete Confirmation Modal */}
-      <NeoConfirmModal
-        visible={!!deletingCollection}
-        title={deletingCollection ? `Hapus "${deletingCollection.name}"?` : "Hapus Koleksi?"}
-        message="Koleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
-        confirmText="Ya, Hapus"
-        cancelText="Batal"
-        isDestructive
-        onConfirm={() => {
-          if (deletingCollection) {
-            performDeleteCollectionWithUndo(deletingCollection);
-            setDeletingCollection(null);
-          }
-        }}
-        onCancel={() => setDeletingCollection(null)}
-      />
-
-      {/* Item Quick Action Modal on Long Press */}
-      <ItemQuickActionModal
-        visible={!!itemActionTarget}
-        target={itemActionTarget}
-        onClose={() => setItemActionTarget(null)}
-        onOpenLink={handleOpenLink}
-        onTogglePin={(it) => {
-          togglePin(it.id);
-          notifyTogglePinToast(it.isPinned);
-        }}
-        onShare={handleShareItem}
-        onDelete={(it) => setDeletingItem(it)}
-        onOpenDetail={(it) => router.push(`/link/${it.id}`)}
-      />
-
-      {/* Delete Item Confirmation Modal */}
-      <NeoConfirmModal
-        visible={!!deletingItem}
-        title={`Hapus Simpanan?`}
-        message={
-          deletingItem
-            ? `Hapus "${deletingItem.title}"? Kamu bisa membatalkannya lewat tombol Urungkan.`
-            : ""
-        }
-        confirmText="Ya, Hapus"
-        cancelText="Batal"
-        isDestructive
-        onConfirm={() => {
-          if (deletingItem) {
-            performDeleteLinkWithUndo(deletingItem);
-            setDeletingItem(null);
-          }
-        }}
-        onCancel={() => setDeletingItem(null)}
+      <QuickActionModalsHost
+        folderActionTarget={actionTarget}
+        onClearFolderAction={() => setActionTarget(null)}
+        itemActionTarget={itemActionTarget}
+        onClearItemAction={() => setItemActionTarget(null)}
       />
 
       {/* Neobrutalist Sort Dropdown Modal */}

@@ -6,9 +6,9 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Alert,
   Dimensions,
   Animated,
+  Platform,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,21 +31,21 @@ import {
   Tag,
   Trash2,
 } from "lucide-react-native";
-import * as Linking from "expo-linking";
-import * as Sharing from "expo-sharing";
-import * as Clipboard from "expo-clipboard";
-import { Platform } from "react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
-import { Collection, SavedItem, SortOption } from "../../src/types/models";
+import { Collection, SortOption } from "../../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 import { AppIcon } from "../../src/components/ui/AppIcon";
 import { FigmaItemCard } from "../../src/components/ui/FigmaItemCard";
 import { ManilaFolderCard } from "../../src/components/ui/ManilaFolderCard";
-import { FolderQuickActionModal, FolderActionTarget } from "../../src/components/ui/FolderQuickActionModal";
-import { ItemQuickActionModal, ItemActionTarget } from "../../src/components/ui/ItemQuickActionModal";
+import {
+  QuickActionModalsHost,
+  FolderActionTarget,
+  ItemActionTarget,
+} from "../../src/components/shared/QuickActionModalsHost";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
+import { NeoButton } from "../../src/components/ui/NeoButton";
 import { NeoDropdownMenuModal } from "../../src/components/ui/NeoDropdownMenuModal";
 import { CollectionEmptyState } from "../../src/components/collection/CollectionEmptyState";
 import { CollectionMenuSheet } from "../../src/components/collection/CollectionMenuSheet";
@@ -62,11 +62,8 @@ import { useModalTransition } from "../../src/components/ui/useModalTransition";
 import { safeBack } from "../../src/utils/navigation";
 import { showNeoToast } from "../../src/store/useToastStore";
 import {
-  notifyLinkCopiedToast,
   notifyLinkSavedToast,
-  notifyTogglePinToast,
   performDeleteCollectionWithUndo,
-  performDeleteLinkWithUndo,
   performDeleteLinksWithUndo,
 } from "../../src/utils/feedbackActions";
 
@@ -84,7 +81,6 @@ export default function CollectionScreen() {
   const updateCollection = useSimpanInStore((state) => state.updateCollection);
   const addCollection = useSimpanInStore((state) => state.addCollection);
   const addLink = useSimpanInStore((state) => state.addLink);
-  const togglePin = useSimpanInStore((state) => state.togglePin);
   const moveLinks = useSimpanInStore((state) => state.moveLinks);
   const markLinksReviewed = useSimpanInStore((state) => state.markLinksReviewed);
   const addTagToLinks = useSimpanInStore((state) => state.addTagToLinks);
@@ -135,15 +131,20 @@ export default function CollectionScreen() {
   }, [id, filterType, sortOption, layoutMode, listAnim]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [sortMenuPos, setSortMenuPos] = useState({ top: 0, right: 0 });
-  const sortBtnRef = useRef<View>(null);
+  const sortBtnRef = useRef<React.ComponentRef<typeof TouchableOpacity>>(null);
 
   const openAnchoredMenu = (
-    btnRef: React.RefObject<View | null>,
+    btnRef: React.RefObject<React.ComponentRef<typeof TouchableOpacity> | null>,
     setPos: React.Dispatch<React.SetStateAction<{ top: number; right: number }>>,
     setVisible: React.Dispatch<React.SetStateAction<boolean>>
   ) => {
-    if (btnRef.current && (btnRef.current as any).measureInWindow) {
-      (btnRef.current as any).measureInWindow(
+    const node = btnRef.current as {
+      measureInWindow?: (
+        cb: (x: number, y: number, width: number, height: number) => void
+      ) => void;
+    } | null;
+    if (node?.measureInWindow) {
+      node.measureInWindow(
         (x: number, y: number, width: number, height: number) => {
           setPos({
             top: Math.max(50, y + height + 6),
@@ -160,48 +161,20 @@ export default function CollectionScreen() {
 
   const openSortMenu = () => openAnchoredMenu(sortBtnRef, setSortMenuPos, setSortMenuVisible);
 
-  // Folder Quick Action Modal for subcollections
+  // Quick Action Modal targets for subcollections & saved items
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
-  const [targetEditingCol, setTargetEditingCol] = useState<Collection | null>(null);
-  const [targetSharingCol, setTargetSharingCol] = useState<Collection | null>(null);
-  const [targetDeletingCol, setTargetDeletingCol] = useState<Collection | null>(null);
-
-  // Item Quick Action Modal on post long-press
   const [itemActionTarget, setItemActionTarget] = useState<ItemActionTarget | null>(null);
-  const [deletingItem, setDeletingItem] = useState<SavedItem | null>(null);
-
-  const handleOpenLink = async (item: SavedItem) => {
-    try {
-      await Linking.openURL(item.url);
-    } catch {
-      Alert.alert("Error", "Tidak dapat membuka tautan.");
-    }
-  };
-
-  const handleShareItem = async (item: SavedItem) => {
-    try {
-      if (Platform.OS !== "web" && (await Sharing.isAvailableAsync())) {
-        await Sharing.shareAsync(item.url);
-      } else {
-        await Clipboard.setStringAsync(item.url);
-        notifyLinkCopiedToast();
-      }
-    } catch {
-      await Clipboard.setStringAsync(item.url);
-      notifyLinkCopiedToast();
-    }
-  };
 
   const currentCollection = useMemo(() => {
-    return collections.find((c) => c.id === id) || collections[0];
+    return collections.find((c) => c.id === id) || null;
   }, [collections, id]);
 
   const parentCollection = useMemo(() => {
-    if (!currentCollection.parentId) return null;
+    if (!currentCollection?.parentId) return null;
     return collections.find((c) => c.id === currentCollection.parentId) || null;
   }, [collections, currentCollection]);
 
-  const isSubcollection = Boolean(currentCollection.parentId);
+  const isSubcollection = Boolean(currentCollection?.parentId);
 
   // Subcollections nested inside this collection (only 1 level allowed)
   const subcollections = useMemo(() => {
@@ -327,10 +300,31 @@ export default function CollectionScreen() {
   };
 
   const handleDelete = () => {
+    if (!currentCollection) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     performDeleteCollectionWithUndo(currentCollection);
     router.replace("/home");
   };
+
+  if (!currentCollection) {
+    return (
+      <SafeAreaView
+        edges={["top"]}
+        style={[
+          styles.container,
+          styles.notFoundWrap,
+          { backgroundColor: theme.background },
+        ]}
+      >
+        <Text style={[styles.notFoundText, { color: theme.textMuted }]}>
+          Koleksi tidak ditemukan atau sudah dihapus.
+        </Text>
+        <NeoButton variant="yellow" size="md" onPress={() => router.replace("/home")}>
+          Kembali ke Beranda
+        </NeoButton>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: theme.background }]}>
@@ -438,7 +432,12 @@ export default function CollectionScreen() {
             onChangeText={setSearchQuery}
           />
           {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery("")}>
+            <TouchableOpacity
+              onPress={() => setSearchQuery("")}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Hapus pencarian"
+            >
               <X size={16} color={theme.textSecondary} />
             </TouchableOpacity>
           )}
@@ -514,6 +513,9 @@ export default function CollectionScreen() {
                       Haptics.selectionAsync();
                       setFilterType(chip.id);
                     }}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`${chip.label} (${chip.count})`}
+                    accessibilityState={{ selected: isActive }}
                     style={[
                       styles.filterPill,
                       {
@@ -528,6 +530,7 @@ export default function CollectionScreen() {
                         styles.filterPillText,
                         { color: isActive ? "#000000" : theme.text },
                       ]}
+                      maxFontSizeMultiplier={1.25}
                     >
                       {chip.label} ({chip.count})
                     </Text>
@@ -559,7 +562,9 @@ export default function CollectionScreen() {
                       setSelectionMode(true);
                     }
                   }}
+                  accessibilityRole="button"
                   accessibilityLabel={selectionMode ? "Batal pilih banyak" : "Pilih banyak"}
+                  accessibilityState={{ checked: selectionMode }}
                 >
                   <CheckSquare
                     size={13}
@@ -571,6 +576,7 @@ export default function CollectionScreen() {
                       styles.compactToolText,
                       { color: selectionMode ? "#000000" : theme.text },
                     ]}
+                    maxFontSizeMultiplier={1.2}
                   >
                     {selectionMode ? "Batal" : "Pilih"}
                   </Text>
@@ -591,6 +597,7 @@ export default function CollectionScreen() {
                       prev === "grid" ? "horizontal" : "grid"
                     );
                   }}
+                  accessibilityRole="button"
                   accessibilityLabel={
                     layoutMode === "grid" ? "Ubah ke tampilan daftar" : "Ubah ke tampilan grid"
                   }
@@ -603,7 +610,7 @@ export default function CollectionScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  ref={sortBtnRef as any}
+                  ref={sortBtnRef}
                   style={[
                     styles.sortPill,
                     styles.sortDropdownPill,
@@ -617,8 +624,15 @@ export default function CollectionScreen() {
                     Haptics.selectionAsync();
                     openSortMenu();
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Urutkan simpanan"
+                  accessibilityState={{ expanded: sortMenuVisible }}
                 >
-                  <Text style={[styles.sortPillText, { color: theme.text }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.sortPillText, { color: theme.text }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.25}
+                  >
                     {sortOption === "newest"
                       ? "Terbaru"
                       : sortOption === "oldest"
@@ -961,99 +975,19 @@ export default function CollectionScreen() {
         onCancel={() => setShowDeleteConfirm(false)}
       />
 
-      {/* Subcollection Quick Action Modal on Long Press */}
-      <FolderQuickActionModal
-        visible={!!actionTarget}
-        target={actionTarget}
-        onClose={() => setActionTarget(null)}
-        onEdit={(col) => setTargetEditingCol(col)}
-        onShare={(col) => setTargetSharingCol(col)}
-        onDelete={(col) => setTargetDeletingCol(col)}
-        onOpen={(col) => router.push(`/collection/${col.id}`)}
-      />
-
-      {/* Share Subcollection Sheet */}
-      <ShareCollectionSheet
-        visible={!!targetSharingCol}
-        collection={targetSharingCol}
-        items={items}
-        subcollections={
-          targetSharingCol
-            ? collections.filter((c) => c.parentId === targetSharingCol.id)
-            : []
-        }
-        onClose={() => setTargetSharingCol(null)}
-      />
-
-      {/* Edit Subcollection Sheet */}
-      <CollectionFormSheet
-        visible={!!targetEditingCol}
-        editingCollection={targetEditingCol}
-        existingCollections={collections}
-        onClose={() => setTargetEditingCol(null)}
-        onSave={(data) => {
-          if (targetEditingCol) {
-            updateCollection(targetEditingCol.id, data);
-          }
-          setTargetEditingCol(null);
+      {/* Subcollection & Item Long-Press Quick Action Modals */}
+      <QuickActionModalsHost
+        folderActionTarget={actionTarget}
+        onClearFolderAction={() => setActionTarget(null)}
+        itemActionTarget={itemActionTarget}
+        onClearItemAction={() => setItemActionTarget(null)}
+        deleteFolderFallbackTitle="Hapus Subkoleksi?"
+        onAfterUpdateCollection={(prevCol, data) => {
           // Jika subkoleksi dipindahkan menjadi koleksi utama, arahkan ke /home
-          if (!data.parentId) {
+          if (prevCol.parentId && !data.parentId) {
             router.replace("/home");
           }
         }}
-      />
-
-      {/* Delete Subcollection Confirmation Modal */}
-      <NeoConfirmModal
-        visible={!!targetDeletingCol}
-        title={targetDeletingCol ? `Hapus "${targetDeletingCol.name}"?` : "Hapus Subkoleksi?"}
-        message="Subkoleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
-        confirmText="Ya, Hapus"
-        cancelText="Batal"
-        isDestructive
-        onConfirm={() => {
-          if (targetDeletingCol) {
-            performDeleteCollectionWithUndo(targetDeletingCol);
-            setTargetDeletingCol(null);
-          }
-        }}
-        onCancel={() => setTargetDeletingCol(null)}
-      />
-
-      {/* Item Quick Action Modal on Long Press */}
-      <ItemQuickActionModal
-        visible={!!itemActionTarget}
-        target={itemActionTarget}
-        onClose={() => setItemActionTarget(null)}
-        onOpenLink={handleOpenLink}
-        onTogglePin={(it) => {
-          togglePin(it.id);
-          notifyTogglePinToast(it.isPinned);
-        }}
-        onShare={handleShareItem}
-        onDelete={(it) => setDeletingItem(it)}
-        onOpenDetail={(it) => router.push(`/link/${it.id}`)}
-      />
-
-      {/* Delete Item Confirmation Modal */}
-      <NeoConfirmModal
-        visible={!!deletingItem}
-        title={`Hapus Simpanan?`}
-        message={
-          deletingItem
-            ? `Hapus "${deletingItem.title}"? Kamu bisa membatalkannya lewat tombol Urungkan.`
-            : ""
-        }
-        confirmText="Ya, Hapus"
-        cancelText="Batal"
-        isDestructive
-        onConfirm={() => {
-          if (deletingItem) {
-            performDeleteLinkWithUndo(deletingItem);
-            setDeletingItem(null);
-          }
-        }}
-        onCancel={() => setDeletingItem(null)}
       />
 
       {/* Sort Menu Modal Dropdown */}
@@ -1153,6 +1087,17 @@ export default function CollectionScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  notFoundWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    gap: 14,
+  },
+  notFoundText: {
+    fontSize: 15,
+    fontWeight: "700",
+    textAlign: "center",
   },
   header: {
     height: 68,

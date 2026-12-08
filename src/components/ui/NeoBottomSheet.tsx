@@ -121,7 +121,11 @@ export function NeoBottomSheet({
         ]}
       >
         {/* Backdrop overlay */}
-        <TouchableWithoutFeedback onPress={onClose}>
+        <TouchableWithoutFeedback
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={`Tutup ${title}`}
+        >
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
 
@@ -186,6 +190,8 @@ export function NeoBottomSheet({
                     },
                   ]}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tutup panel"
                 >
                   <X size={18} color={theme.text} strokeWidth={2.5} />
                 </TouchableOpacity>

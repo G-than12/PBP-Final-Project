@@ -110,6 +110,8 @@ export function NeoToast() {
     >
       <Animated.View
         pointerEvents={toast ? "auto" : "none"}
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
         style={[
           styles.toastCard,
           {
@@ -160,14 +162,21 @@ export function NeoToast() {
             activeOpacity={0.85}
             onPress={handleActionPress}
             style={[styles.actionBtn, { borderColor }]}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            accessibilityRole="button"
+            accessibilityLabel={activeToast.actionLabel}
           >
-            <Text style={styles.actionText}>{activeToast.actionLabel}</Text>
+            <Text style={styles.actionText} maxFontSizeMultiplier={1.2}>
+              {activeToast.actionLabel}
+            </Text>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={() => hideToast(activeToast.id)}
             style={styles.closeBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
             accessibilityLabel="Tutup notifikasi"
           >
             <X size={15} color={theme.textMuted} strokeWidth={2.5} />

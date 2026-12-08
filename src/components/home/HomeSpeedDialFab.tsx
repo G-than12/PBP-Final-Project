@@ -106,6 +106,8 @@ export function HomeSpeedDialFab({
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => closeSpeedDial()}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup menu tambah cepat"
           />
         </Animated.View>
       )}
@@ -140,7 +142,10 @@ export function HomeSpeedDialFab({
                 { backgroundColor: theme.card },
               ]}
             >
-              <Text style={[styles.speedDialLabelText, { color: theme.text }]}>
+              <Text
+                style={[styles.speedDialLabelText, { color: theme.text }]}
+                maxFontSizeMultiplier={1.25}
+              >
                 Kalender & Tenggat
               </Text>
             </View>
@@ -148,12 +153,16 @@ export function HomeSpeedDialFab({
               style={[styles.speedDialBubble, { backgroundColor: "#A6E3D1" }]}
               activeOpacity={0.8}
               onPress={() => closeSpeedDial(onOpenCalendar)}
-              accessibilityLabel="Buka Kalender"
+              accessibilityRole="button"
+              accessibilityLabel="Buka Kalender & Tenggat"
             >
               <Calendar size={22} color="#000000" strokeWidth={2.4} />
               {urgentDeadlinesCount > 0 && (
                 <View style={styles.bubbleNotificationBadge}>
-                  <Text style={styles.bubbleNotificationText}>
+                  <Text
+                    style={styles.bubbleNotificationText}
+                    maxFontSizeMultiplier={1.15}
+                  >
                     {urgentDeadlinesCount > 9 ? "9+" : urgentDeadlinesCount}
                   </Text>
                 </View>
@@ -189,7 +198,10 @@ export function HomeSpeedDialFab({
                 { backgroundColor: theme.card },
               ]}
             >
-              <Text style={[styles.speedDialLabelText, { color: theme.text }]}>
+              <Text
+                style={[styles.speedDialLabelText, { color: theme.text }]}
+                maxFontSizeMultiplier={1.25}
+              >
                 Simpan Tautan
               </Text>
             </View>
@@ -197,6 +209,7 @@ export function HomeSpeedDialFab({
               style={[styles.speedDialBubble, { backgroundColor: "#F7CB54" }]}
               activeOpacity={0.8}
               onPress={() => closeSpeedDial(onOpenSaveLink)}
+              accessibilityRole="button"
               accessibilityLabel="Simpan Tautan Baru"
             >
               <Plus size={24} color="#000000" strokeWidth={3} />
@@ -209,7 +222,9 @@ export function HomeSpeedDialFab({
         style={styles.fabBtn}
         activeOpacity={0.85}
         onPress={toggleSpeedDial}
+        accessibilityRole="button"
         accessibilityLabel={speedDialOpen ? "Tutup Menu Aksi" : "Buka Menu Aksi"}
+        accessibilityState={{ expanded: speedDialOpen }}
       >
         <Animated.View
           style={{

@@ -26,7 +26,7 @@ import {
   FileText,
 } from "lucide-react-native";
 import { Collection } from "../../types/models";
-import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
+import { THEME_LIGHT, THEME_DARK, WEB_INPUT_RESET } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 import {
   extractFirstUrl,
@@ -735,6 +735,9 @@ export function SaveLinkSheet({
                 Haptics.selectionAsync();
                 setIsPinned((prev) => !prev);
               }}
+              accessibilityRole="button"
+              accessibilityLabel="Sematkan ke atas"
+              accessibilityState={{ selected: isPinned }}
               style={[
                 styles.actionPill,
                 {
@@ -765,6 +768,9 @@ export function SaveLinkSheet({
                 Haptics.selectionAsync();
                 setShowTagsDrawer((prev) => !prev);
               }}
+              accessibilityRole="button"
+              accessibilityLabel="Tambah atau kelola tag"
+              accessibilityState={{ expanded: showTagsDrawer }}
               style={[
                 styles.actionPill,
                 {
@@ -795,6 +801,9 @@ export function SaveLinkSheet({
                 Haptics.selectionAsync();
                 setShowNotesDrawer((prev) => !prev);
               }}
+              accessibilityRole="button"
+              accessibilityLabel="Tambah catatan pribadi"
+              accessibilityState={{ expanded: showNotesDrawer }}
               style={[
                 styles.actionPill,
                 {
@@ -825,6 +834,9 @@ export function SaveLinkSheet({
                 Haptics.selectionAsync();
                 setShowReminderDrawer((prev) => !prev);
               }}
+              accessibilityRole="button"
+              accessibilityLabel="Pasang pengingat tenggat"
+              accessibilityState={{ expanded: showReminderDrawer, selected: Boolean(deadline) }}
               style={[
                 styles.actionPill,
                 {
@@ -894,7 +906,13 @@ export function SaveLinkSheet({
                   returnKeyType="done"
                 />
                 {tagInput.trim().length > 0 && (
-                  <TouchableOpacity style={styles.addTagBtn} onPress={handleAddTag}>
+                  <TouchableOpacity
+                    style={styles.addTagBtn}
+                    onPress={handleAddTag}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tambahkan tag"
+                  >
                     <Plus size={16} color="#FFFFFF" strokeWidth={3} />
                   </TouchableOpacity>
                 )}
@@ -1269,7 +1287,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 44,
     fontSize: 14,
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    ...WEB_INPUT_RESET,
   },
   clearUrlBtn: {
     padding: 4,
@@ -1293,7 +1311,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     paddingHorizontal: 12,
     fontSize: 14,
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    ...WEB_INPUT_RESET,
   },
   previewCard: {
     flexDirection: "row",
@@ -1347,7 +1365,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     minHeight: 44,
     textAlignVertical: "top",
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    ...WEB_INPUT_RESET,
   },
   noticeBox: {
     borderWidth: 1.5,
@@ -1430,7 +1448,7 @@ const styles = StyleSheet.create({
     paddingBottom: 9,
     fontSize: 13.5,
     textAlignVertical: "top",
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    ...WEB_INPUT_RESET,
   },
   addTagBtn: {
     backgroundColor: "#000000",

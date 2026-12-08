@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Switch,
   ActivityIndicator,
-  Alert,
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -31,6 +30,8 @@ import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
 import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
+import { getErrorMessage } from "../../src/utils/errors";
+import { showNeoToast } from "../../src/store/useToastStore";
 import { getConfiguredSupabaseUrl, isSupabaseConfigured } from "../../src/lib/supabase";
 import {
   SupabaseUserInfo,
@@ -84,12 +85,17 @@ export default function CloudSyncScreen() {
     try {
       const merged = await runFullCloudSync({ enableCloudSync: true });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert(
-        "Sinkronisasi Berhasil",
-        `${merged.collectionsCount} koleksi dan ${merged.itemsCount} tautan telah diselaraskan dengan cloud.`
-      );
-    } catch (err: any) {
-      Alert.alert("Gagal Sinkronisasi", err?.message || "Periksa koneksi internet Anda.");
+      showNeoToast({
+        message: `Tersinkron ke cloud (${merged.collectionsCount} koleksi, ${merged.itemsCount} tautan)`,
+        tone: "success",
+        durationMs: 3400,
+      });
+    } catch (err: unknown) {
+      showNeoToast({
+        message: getErrorMessage(err, "Gagal sinkronisasi, periksa koneksi internet"),
+        tone: "danger",
+        durationMs: 3600,
+      });
     } finally {
       setIsSyncing(false);
     }
@@ -105,7 +111,11 @@ export default function CloudSyncScreen() {
   const handleToggleSync = (val: boolean) => {
     Haptics.selectionAsync();
     if (val && !user) {
-      Alert.alert("Masuk Diperlukan", "Silakan masuk ke akun SimpanIn terlebih dahulu.");
+      showNeoToast({
+        message: "Masuk ke akun SimpanIn dulu untuk menyalakan sync",
+        tone: "warning",
+        durationMs: 3200,
+      });
       return;
     }
     if (val && user) {
@@ -119,14 +129,19 @@ export default function CloudSyncScreen() {
 
   const handleManualSync = () => {
     if (!isSupabaseConfigured) {
-      Alert.alert(
-        "Cloud Belum Dikonfigurasi",
-        "Isi konfigurasi cloud di file .env terlebih dahulu."
-      );
+      showNeoToast({
+        message: "Konfigurasi cloud (.env) belum diisi",
+        tone: "warning",
+        durationMs: 3200,
+      });
       return;
     }
     if (!user) {
-      Alert.alert("Belum Masuk", "Silakan masuk ke akun SimpanIn terlebih dahulu.");
+      showNeoToast({
+        message: "Masuk ke akun SimpanIn terlebih dahulu",
+        tone: "warning",
+        durationMs: 3200,
+      });
       return;
     }
     if (!cloudSyncEnabled) {

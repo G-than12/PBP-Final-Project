@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Alert,
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -43,6 +42,7 @@ import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
+import { showNeoToast } from "../../src/store/useToastStore";
 import {
   requestNotificationPermission,
   cancelAllReminders,
@@ -146,15 +146,17 @@ export default function SettingsMainScreen() {
             promptPermission: false,
           }).catch(() => {});
         }
-        Alert.alert(
-          "Notifikasi Diaktifkan",
-          "SimpanIn akan mengirimkan pengingat santai saat simpanan Anda menumpuk."
-        );
+        showNeoToast({
+          message: "Notifikasi pengingat diaktifkan",
+          tone: "success",
+          durationMs: 2800,
+        });
       } else {
-        Alert.alert(
-          "Izin Notifikasi Dibutuhkan",
-          "Mohon izinkan notifikasi untuk SimpanIn di Pengaturan sistem ponsel Anda agar pengingat dapat muncul."
-        );
+        showNeoToast({
+          message: "Aktifkan izin notifikasi di pengaturan perangkat",
+          tone: "warning",
+          durationMs: 3600,
+        });
       }
     } else {
       setNotificationsEnabled(false);
@@ -167,20 +169,22 @@ export default function SettingsMainScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     resetToCleanDatabase();
     setShowResetConfirm(false);
-    Alert.alert(
-      "Database Direset",
-      "Semua simpanan dan koleksi kustom telah dibersihkan. Ruang kerja Anda kini bersih dengan koleksi 'Utama'."
-    );
+    showNeoToast({
+      message: "Semua data dibersihkan, tersisa koleksi 'Utama'",
+      tone: "info",
+      durationMs: 3200,
+    });
   };
 
   const handleConfirmLoadDemo = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     loadSampleDemoData();
     setShowDemoConfirm(false);
-    Alert.alert(
-      "Data Demo Berhasil Dimuat",
-      "Koleksi contoh (Resep, Ide Rumah, Liburan) beserta tautan sampel berhasil dimuat untuk pengujian dan demo!"
-    );
+    showNeoToast({
+      message: "Data demo (Resep, Ide Rumah, Liburan) dimuat",
+      tone: "success",
+      durationMs: 3200,
+    });
   };
 
   return (

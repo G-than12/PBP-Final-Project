@@ -8,6 +8,9 @@ import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { useCloudSyncLifecycle } from "../src/services/cloudSyncCoordinator";
 import { NeoToast } from "../src/components/ui/NeoToast";
+import { NeoErrorBoundary } from "../src/components/ui/NeoErrorBoundary";
+
+export { NeoErrorBoundary as ErrorBoundary };
 
 export default function RootLayout() {
   useCloudSyncLifecycle();

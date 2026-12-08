@@ -78,6 +78,13 @@ export function CollectionDirectoryPicker({
             key={col.id}
             activeOpacity={0.8}
             disabled={isDisabled}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isSub && entry.parentName
+                ? `${col.name}, subkoleksi dari ${entry.parentName}`
+                : col.name
+            }
+            accessibilityState={{ selected: isSelected, disabled: isDisabled }}
             onPress={() => {
               Haptics.selectionAsync();
               onSelect(col.id);
@@ -202,6 +209,13 @@ export function CollectionDirectoryPicker({
     <View>
       <TouchableOpacity
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`Folder tujuan: ${
+          breadcrumb.parent
+            ? `${breadcrumb.parent.name}, ${activeCol?.name}`
+            : activeCol?.name || "Utama"
+        }`}
+        accessibilityState={{ expanded: isExpanded }}
         onPress={() => {
           Haptics.selectionAsync();
           setIsExpanded((prev) => !prev);

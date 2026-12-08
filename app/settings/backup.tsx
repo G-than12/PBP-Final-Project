@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Modal,
   TouchableWithoutFeedback,
   Animated,
@@ -42,6 +41,8 @@ import {
   pickBackupFile,
 } from "../../src/utils/backupManager";
 import { safeBack } from "../../src/utils/navigation";
+import { getErrorMessage } from "../../src/utils/errors";
+import { showNeoToast } from "../../src/store/useToastStore";
 
 function formatBackupTimestamp(iso?: string): string {
   if (!iso) return "Belum pernah";
@@ -90,16 +91,18 @@ export default function BackupScreen() {
       const res = await exportBackup();
       if (res) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert(
-          "Ekspor Berhasil",
-          `Berkas cadangan berisi ${collections.length} koleksi dan ${items.length} tautan telah berhasil diekspor.`
-        );
+        showNeoToast({
+          message: `Cadangan diekspor (${collections.length} koleksi, ${items.length} tautan)`,
+          tone: "success",
+          durationMs: 3600,
+        });
       }
-    } catch (err: any) {
-      Alert.alert(
-        "Gagal Mengekspor",
-        err?.message || "Terjadi kendala saat membuat berkas cadangan."
-      );
+    } catch (err: unknown) {
+      showNeoToast({
+        message: getErrorMessage(err, "Gagal membuat berkas cadangan"),
+        tone: "danger",
+        durationMs: 3600,
+      });
     } finally {
       setIsExporting(false);
     }
@@ -108,21 +111,26 @@ export default function BackupScreen() {
   const announceImportSuccess = (res: BackupResult) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     if (res.mode === "replace") {
-      Alert.alert(
-        "Pemulihan Selesai (Timpa)",
-        `Data lokal diganti dengan ${res.count} tautan dari berkas cadangan.`
-      );
+      showNeoToast({
+        message: `Dipulihkan: ${res.count} tautan menggantikan data lokal`,
+        tone: "success",
+        durationMs: 3600,
+      });
       return;
     }
 
     const added = res.addedCount ?? 0;
     const updated = res.updatedCount ?? 0;
     const kept = res.skippedOlderCount ?? 0;
-    const parts = [`${added} tautan baru ditambahkan`, `${updated} diperbarui`];
+    const parts = [`+${added} baru`, `${updated} diperbarui`];
     if (kept > 0) {
-      parts.push(`${kept} data lokal lebih baru dipertahankan`);
+      parts.push(`${kept} lokal dipertahankan`);
     }
-    Alert.alert("Penggabungan Berhasil", parts.join(", ") + ".");
+    showNeoToast({
+      message: `Cadangan digabung: ${parts.join(", ")}`,
+      tone: "success",
+      durationMs: 3800,
+    });
   };
 
   const handleImport = async () => {
@@ -134,10 +142,11 @@ export default function BackupScreen() {
         return;
       }
       if (!picked.data) {
-        Alert.alert(
-          "Gagal Mengimpor",
-          picked.error || "Gagal membaca berkas cadangan."
-        );
+        showNeoToast({
+          message: picked.error || "Gagal membaca berkas cadangan",
+          tone: "danger",
+          durationMs: 3600,
+        });
         return;
       }
 
@@ -150,11 +159,12 @@ export default function BackupScreen() {
       }
 
       setPendingBackup(picked.data);
-    } catch (err: any) {
-      Alert.alert(
-        "Gagal Mengimpor",
-        err?.message || "Gagal membaca atau memproses berkas cadangan."
-      );
+    } catch (err: unknown) {
+      showNeoToast({
+        message: getErrorMessage(err, "Gagal memproses berkas cadangan"),
+        tone: "danger",
+        durationMs: 3600,
+      });
     } finally {
       setIsImporting(false);
     }

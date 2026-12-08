@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -30,6 +29,7 @@ import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
+import { notifyLinkSavedToast } from "../../src/utils/feedbackActions";
 
 const TUTORIAL_STEPS = [
   {
@@ -261,9 +261,13 @@ export default function GuideScreen() {
         collections={collections}
         onClose={() => setShowSimulateSheet(false)}
         onSave={(data) => {
-          addLink(data);
+          const saved = addLink(data);
           setShowSimulateSheet(false);
-          Alert.alert("Tautan Disimpan!", `Tautan "${data.title}" berhasil disimpan.`);
+          const targetColName =
+            collections.find((c) => c.id === saved.collectionId)?.name || "Utama";
+          notifyLinkSavedToast(targetColName, () =>
+            router.push(`/link/${saved.id}`)
+          );
         }}
         onRequestCreateCollection={() => {
           setShowSimulateSheet(false);

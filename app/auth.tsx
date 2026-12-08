@@ -8,7 +8,6 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   Animated,
   PanResponder,
 } from "react-native";
@@ -34,6 +33,7 @@ import { NeoCard } from "../src/components/ui/NeoCard";
 import { NeoButton } from "../src/components/ui/NeoButton";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { safeBack } from "../src/utils/navigation";
+import { getErrorMessage } from "../src/utils/errors";
 import {
   getConfiguredSupabaseUrl,
   getSupabaseClient,
@@ -211,7 +211,7 @@ export default function AuthScreen() {
         }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         finishAuthNavigation();
-      } catch (err: any) {
+      } catch (err: unknown) {
         completingOAuthRef.current = false;
         showFeedback("error", "Sinkronisasi Gagal", translateAuthError(err));
       } finally {
@@ -310,10 +310,12 @@ export default function AuthScreen() {
     return () => clearInterval(timer);
   }, [resendCooldown]);
 
-  const showFeedback = (type: "error" | "success" | "info", title: string, text: string) => {
+  const showFeedback = (type: "error" | "success" | "info", _title: string, text: string) => {
     setFeedback({ type, text });
-    if (Platform.OS !== "web") {
-      Alert.alert(title, text);
+    if (type === "error") {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } else if (type === "success") {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
   };
 
@@ -348,7 +350,7 @@ export default function AuthScreen() {
       } else if (res.status === "cancelled") {
         setIsGoogleLoading(false);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsGoogleLoading(false);
       showFeedback("error", "Gagal Masuk dengan Google", translateAuthError(err));
     }
@@ -437,8 +439,8 @@ export default function AuthScreen() {
           );
         }
       }
-    } catch (err: any) {
-      const rawMsg = String(err?.message || "").toLowerCase();
+    } catch (err: unknown) {
+      const rawMsg = getErrorMessage(err, "").toLowerCase();
       if (authMode === "login" && rawMsg.includes("email not confirmed")) {
         setOtpStep(true);
         setOtpCode("");
@@ -502,7 +504,7 @@ export default function AuthScreen() {
       await runFullCloudSync({ enableCloudSync: true });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       finishAuthNavigation();
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Verifikasi Gagal", translateAuthError(err));
     } finally {
       isSubmittingEmailRef.current = false;
@@ -522,7 +524,7 @@ export default function AuthScreen() {
         "Kode Terkirim",
         `Kode OTP baru telah dikirim ke ${email.trim()}.`
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Gagal Kirim Ulang", translateAuthError(err));
     }
   };
@@ -558,7 +560,7 @@ export default function AuthScreen() {
         "Email Reset Terkirim",
         `Cek kotak masuk atau folder Spam di ${email.trim()}. Klik tautan reset di email, atau masukkan kode OTP 6 digit jika tersedia.`
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Gagal Mengirim Reset", translateAuthError(err));
     } finally {
       setIsLoading(false);
@@ -577,7 +579,7 @@ export default function AuthScreen() {
         "Email Reset Terkirim Ulang",
         `Instruksi reset sandi baru telah dikirim ke ${email.trim()}.`
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Gagal Kirim Ulang", translateAuthError(err));
     }
   };
@@ -605,7 +607,7 @@ export default function AuthScreen() {
         "Kode Terverifikasi",
         "Sekarang masukkan kata sandi baru untuk akunmu."
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Verifikasi Gagal", translateAuthError(err));
     } finally {
       setIsLoading(false);
@@ -632,7 +634,7 @@ export default function AuthScreen() {
           "Pastikan kamu sudah mengetuk tautan reset di email pada perangkat ini, atau masukkan kode OTP 6 digit."
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Gagal Memeriksa Sesi", translateAuthError(err));
     } finally {
       setIsLoading(false);
@@ -674,7 +676,7 @@ export default function AuthScreen() {
       await runFullCloudSync({ enableCloudSync: true });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       finishAuthNavigation();
-    } catch (err: any) {
+    } catch (err: unknown) {
       showFeedback("error", "Gagal Memperbarui Sandi", translateAuthError(err));
     } finally {
       isSubmittingEmailRef.current = false;

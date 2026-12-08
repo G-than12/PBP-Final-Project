@@ -6,15 +6,12 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Alert,
   Dimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as Linking from "expo-linking";
-import * as Clipboard from "expo-clipboard";
-import * as Sharing from "expo-sharing";
 import * as Haptics from "expo-haptics";
+import { openExternalLink, shareLinkItem } from "../../src/utils/linkActions";
 import { ChevronLeft, Pin, Edit3, Plus } from "lucide-react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { SavedItem } from "../../src/types/models";
@@ -51,7 +48,7 @@ import {
 import { safeBack } from "../../src/utils/navigation";
 import { showNeoToast } from "../../src/store/useToastStore";
 import {
-  notifyLinkCopiedToast,
+  notifyTogglePinToast,
   performDeleteLinkWithUndo,
 } from "../../src/utils/feedbackActions";
 
@@ -140,6 +137,12 @@ export default function LinkDetailScreen() {
       reminderTiming: newTiming,
       reminderNotificationId: notifId,
     });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    showNeoToast({
+      message: "Pengingat tenggat disimpan",
+      tone: "success",
+      durationMs: 2400,
+    });
   };
 
   const handleRemoveDeadline = async () => {
@@ -151,6 +154,11 @@ export default function LinkDetailScreen() {
       deadline: null,
       reminderTiming: null,
       reminderNotificationId: null,
+    });
+    showNeoToast({
+      message: "Pengingat tenggat dihapus",
+      tone: "info",
+      durationMs: 2200,
     });
   };
 
@@ -217,40 +225,14 @@ export default function LinkDetailScreen() {
     );
   }
 
-  const handleOpenLink = async () => {
+  const handleOpenLink = () => {
     Haptics.selectionAsync();
-    try {
-      let target = currentItem.url.trim();
-      if (!target.startsWith("http://") && !target.startsWith("https://")) {
-        target = "https://" + target;
-      }
-      const canOpen = await Linking.canOpenURL(target);
-      if (canOpen) {
-        await Linking.openURL(target);
-      } else {
-        Alert.alert("Tidak dapat membuka tautan", target);
-      }
-    } catch {
-      Alert.alert("Gagal membuka tautan");
-    }
+    void openExternalLink(currentItem.url);
   };
 
-  const handleShare = async () => {
+  const handleShare = () => {
     Haptics.selectionAsync();
-    try {
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(currentItem.url, {
-          dialogTitle: currentItem.title,
-        });
-      } else {
-        await Clipboard.setStringAsync(currentItem.url);
-        notifyLinkCopiedToast();
-      }
-    } catch {
-      await Clipboard.setStringAsync(currentItem.url);
-      notifyLinkCopiedToast();
-    }
+    void shareLinkItem(currentItem);
   };
 
   const handleDelete = () => {
@@ -261,15 +243,29 @@ export default function LinkDetailScreen() {
 
   const handleSaveTitle = () => {
     Haptics.selectionAsync();
-    if (editedTitle.trim()) {
-      updateLink(currentItem.id, { title: editedTitle.trim() });
+    const trimmed = editedTitle.trim();
+    if (trimmed && trimmed !== currentItem.title) {
+      updateLink(currentItem.id, { title: trimmed });
+      showNeoToast({
+        message: "Judul simpanan diperbarui",
+        tone: "success",
+        durationMs: 2200,
+      });
     }
     setIsEditingTitle(false);
   };
 
   const handleSaveDesc = () => {
     Haptics.selectionAsync();
-    updateLink(currentItem.id, { description: editedDesc.trim() });
+    const trimmed = editedDesc.trim();
+    if (trimmed !== currentItem.description) {
+      updateLink(currentItem.id, { description: trimmed });
+      showNeoToast({
+        message: "Deskripsi diperbarui",
+        tone: "success",
+        durationMs: 2200,
+      });
+    }
     setIsEditingDesc(false);
   };
 
@@ -289,14 +285,29 @@ export default function LinkDetailScreen() {
         });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setReloadStatus("Thumbnail, judul & deskripsi berhasil diperbarui dari tautan.");
+        showNeoToast({
+          message: "Pratinjau tautan diperbarui",
+          tone: "success",
+          durationMs: 2400,
+        });
       } else {
         setReloadStatus(
           meta.notice ||
             "Pratinjau otomatis tidak tersedia dari situs ini. Kamu tetap bisa edit judul/deskripsi secara manual."
         );
+        showNeoToast({
+          message: "Pratinjau otomatis dibatasi situs tujuan",
+          tone: "info",
+          durationMs: 2600,
+        });
       }
     } catch {
       setReloadStatus("Gagal mengambil metadata tautan. Periksa koneksi internet.");
+      showNeoToast({
+        message: "Gagal memuat ulang metadata tautan",
+        tone: "danger",
+        durationMs: 2600,
+      });
     } finally {
       setIsReloading(false);
     }
@@ -359,9 +370,15 @@ export default function LinkDetailScreen() {
             ]}
             onPress={() => {
               Haptics.selectionAsync();
+              const wasPinned = currentItem.isPinned;
               togglePin(currentItem.id);
+              notifyTogglePinToast(wasPinned);
             }}
-            accessibilityLabel="Sematkan Tautan"
+            accessibilityRole="button"
+            accessibilityLabel={
+              currentItem.isPinned ? "Lepas sematan tautan" : "Sematkan tautan"
+            }
+            accessibilityState={{ selected: currentItem.isPinned }}
           >
             <Pin
               size={18}

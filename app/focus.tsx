@@ -5,7 +5,6 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   Animated,
   PanResponder,
   Easing,
@@ -14,8 +13,8 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as Linking from "expo-linking";
 import * as Haptics from "expo-haptics";
+import { openExternalLink } from "../src/utils/linkActions";
 import { X, Check, ExternalLink, ArrowLeft, ArrowRight } from "lucide-react-native";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { PlatformLogo } from "../src/components/ui/PlatformLogo";
@@ -500,22 +499,9 @@ export default function FocusModeScreen() {
     );
   };
 
-  const handleOpenLink = async () => {
+  const handleOpenLink = () => {
     Haptics.selectionAsync();
-    try {
-      let target = currentItem.url.trim();
-      if (!target.startsWith("http://") && !target.startsWith("https://")) {
-        target = "https://" + target;
-      }
-      const canOpen = await Linking.canOpenURL(target);
-      if (canOpen) {
-        await Linking.openURL(target);
-      } else {
-        Alert.alert("Error", "Tidak dapat membuka tautan: " + target);
-      }
-    } catch {
-      Alert.alert("Error", "Gagal membuka tautan");
-    }
+    void openExternalLink(currentItem.url);
   };
 
   const handleNext = () => triggerNext(-1);
@@ -561,6 +547,8 @@ export default function FocusModeScreen() {
         <TouchableOpacity
           style={styles.closeBtn}
           onPress={handleClose}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
           accessibilityLabel="Tutup Mode Fokus"
         >
           <X size={20} color="#FFFFFF" strokeWidth={2.5} />
@@ -711,7 +699,9 @@ export default function FocusModeScreen() {
           ]}
           onPress={handlePrev}
           disabled={currentIndex === 0}
-          accessibilityLabel="Sebelumnya"
+          accessibilityRole="button"
+          accessibilityLabel="Simpanan sebelumnya"
+          accessibilityState={{ disabled: currentIndex === 0 }}
         >
           <ArrowLeft
             size={22}
@@ -725,9 +715,12 @@ export default function FocusModeScreen() {
           style={styles.openLinkBtn}
           onPress={handleOpenLink}
           activeOpacity={0.85}
-          accessibilityLabel="Buka tautan"
+          accessibilityRole="button"
+          accessibilityLabel="Buka tautan di peramban"
         >
-          <Text style={styles.openLinkText}>Buka link</Text>
+          <Text style={styles.openLinkText} maxFontSizeMultiplier={1.2}>
+            Buka link
+          </Text>
           <ExternalLink size={18} color="#000000" strokeWidth={3} />
         </TouchableOpacity>
 
@@ -735,7 +728,8 @@ export default function FocusModeScreen() {
         <TouchableOpacity
           style={styles.arrowBtn}
           onPress={handleNext}
-          accessibilityLabel="Berikutnya"
+          accessibilityRole="button"
+          accessibilityLabel="Simpanan berikutnya"
         >
           <ArrowRight size={22} color="#FFFFFF" strokeWidth={2.5} />
         </TouchableOpacity>

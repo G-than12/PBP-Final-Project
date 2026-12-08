@@ -14,30 +14,19 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Search, X, ChevronRight, ChevronLeft, Pin, Folder, Bookmark, Tag, Clock } from "lucide-react-native";
-import * as Linking from "expo-linking";
-import * as Sharing from "expo-sharing";
-import * as Clipboard from "expo-clipboard";
-import { Alert } from "react-native";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
-import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
+import { THEME_LIGHT, THEME_DARK, WEB_INPUT_RESET } from "../src/constants/theme";
 import { AppIcon } from "../src/components/ui/AppIcon";
 import { FigmaItemCard } from "../src/components/ui/FigmaItemCard";
 import { ManilaFolderCard } from "../src/components/ui/ManilaFolderCard";
 import { TagBadge } from "../src/components/ui/TagBadge";
-import { FolderQuickActionModal, FolderActionTarget } from "../src/components/ui/FolderQuickActionModal";
-import { ItemQuickActionModal, ItemActionTarget } from "../src/components/ui/ItemQuickActionModal";
-import { ShareCollectionSheet } from "../src/components/sheets/ShareCollectionSheet";
-import { CollectionFormSheet } from "../src/components/sheets/CollectionFormSheet";
-import { NeoConfirmModal } from "../src/components/ui/NeoConfirmModal";
-import { Collection, SavedItem } from "../src/types/models";
+import {
+  QuickActionModalsHost,
+  FolderActionTarget,
+  ItemActionTarget,
+} from "../src/components/shared/QuickActionModalsHost";
 import { resolveItemPlatform } from "../src/utils/metadataParser";
 import { safeBack } from "../src/utils/navigation";
-import {
-  notifyLinkCopiedToast,
-  notifyTogglePinToast,
-  performDeleteCollectionWithUndo,
-  performDeleteLinkWithUndo,
-} from "../src/utils/feedbackActions";
 
 type TabType = "Ringkasan" | "Koleksi" | "Simpanan" | "Disematkan" | "Tag";
 type CategoryTab = "Koleksi" | "Simpanan" | "Disematkan" | "Tag";
@@ -52,8 +41,6 @@ export default function SearchScreen() {
 
   const items = useSimpanInStore((state) => state.items);
   const collections = useSimpanInStore((state) => state.collections);
-  const updateCollection = useSimpanInStore((state) => state.updateCollection);
-  const togglePin = useSimpanInStore((state) => state.togglePin);
 
   const [query, setQuery] = useState("");
   const [activeTab, setActiveTab] = useState<TabType>("Ringkasan");
@@ -118,37 +105,9 @@ export default function SearchScreen() {
     }).start();
   }, [activeTab, selectedTagFilter, tabContentAnim, useNative]);
 
-  // Folder Quick Action Modal states on folder long-press
+  // Quick Action Modal targets on folder / item long-press
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
-  const [targetEditingCol, setTargetEditingCol] = useState<Collection | null>(null);
-  const [targetSharingCol, setTargetSharingCol] = useState<Collection | null>(null);
-  const [targetDeletingCol, setTargetDeletingCol] = useState<Collection | null>(null);
-
-  // Item Quick Action Modal states on item long-press
   const [itemActionTarget, setItemActionTarget] = useState<ItemActionTarget | null>(null);
-  const [deletingItem, setDeletingItem] = useState<SavedItem | null>(null);
-
-  const handleOpenLink = async (item: SavedItem) => {
-    try {
-      await Linking.openURL(item.url);
-    } catch {
-      Alert.alert("Error", "Tidak dapat membuka tautan.");
-    }
-  };
-
-  const handleShareItem = async (item: SavedItem) => {
-    try {
-      if (Platform.OS !== "web" && (await Sharing.isAvailableAsync())) {
-        await Sharing.shareAsync(item.url);
-      } else {
-        await Clipboard.setStringAsync(item.url);
-        notifyLinkCopiedToast();
-      }
-    } catch {
-      await Clipboard.setStringAsync(item.url);
-      notifyLinkCopiedToast();
-    }
-  };
 
   const filteredItems = useMemo(() => {
     if (!query.trim()) return items;
@@ -268,6 +227,8 @@ export default function SearchScreen() {
             safeBack(router, "/home");
           }}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Batal pencarian"
         >
           <Text style={[styles.cancelBtnText, { color: theme.text }]}>Batal</Text>
         </TouchableOpacity>
@@ -317,6 +278,9 @@ export default function SearchScreen() {
                     ]}
                     onPress={() => handleTabPress(tab.id)}
                     activeOpacity={0.75}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`${tab.label}: ${tab.count}`}
+                    accessibilityState={{ selected: isActive }}
                   >
                     <TabIcon
                       size={20}
@@ -324,8 +288,14 @@ export default function SearchScreen() {
                       fill={isActive ? tab.activeFill : "none"}
                       strokeWidth={2.2}
                     />
-                    <Text style={styles.statNumber}>{tab.count}</Text>
-                    <Text style={styles.statLabel} numberOfLines={1}>
+                    <Text style={styles.statNumber} maxFontSizeMultiplier={1.2}>
+                      {tab.count}
+                    </Text>
+                    <Text
+                      style={styles.statLabel}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.2}
+                    >
                       {tab.label}
                     </Text>
                   </TouchableOpacity>
@@ -778,97 +748,11 @@ export default function SearchScreen() {
       </ScrollView>
 
       {/* Folder Quick Action Modal on Long Press */}
-      <FolderQuickActionModal
-        visible={!!actionTarget}
-        target={actionTarget}
-        onClose={() => setActionTarget(null)}
-        onEdit={(col) => setTargetEditingCol(col)}
-        onShare={(col) => setTargetSharingCol(col)}
-        onDelete={(col) => setTargetDeletingCol(col)}
-        onOpen={(col) => router.push(`/collection/${col.id}`)}
-      />
-
-      {/* Share Collection Sheet */}
-      <ShareCollectionSheet
-        visible={!!targetSharingCol}
-        collection={targetSharingCol}
-        items={items}
-        subcollections={
-          targetSharingCol
-            ? collections.filter((c) => c.parentId === targetSharingCol.id)
-            : []
-        }
-        onClose={() => setTargetSharingCol(null)}
-      />
-
-      {/* Edit Collection Sheet */}
-      <CollectionFormSheet
-        visible={!!targetEditingCol}
-        editingCollection={targetEditingCol}
-        existingCollections={collections}
-        onClose={() => setTargetEditingCol(null)}
-        onSave={(data) => {
-          if (targetEditingCol) {
-            updateCollection(targetEditingCol.id, data);
-          }
-          setTargetEditingCol(null);
-          if (!data.parentId) {
-            router.push("/home");
-          }
-        }}
-      />
-
-      {/* Delete Confirmation Modal */}
-      <NeoConfirmModal
-        visible={!!targetDeletingCol}
-        title={targetDeletingCol ? `Hapus "${targetDeletingCol.name}"?` : "Hapus Koleksi?"}
-        message="Koleksi ini akan dihapus. Semua tautan di dalamnya akan dipindahkan dengan aman ke koleksi 'Utama'."
-        confirmText="Ya, Hapus"
-        cancelText="Batal"
-        isDestructive
-        onConfirm={() => {
-          if (targetDeletingCol) {
-            performDeleteCollectionWithUndo(targetDeletingCol);
-            setTargetDeletingCol(null);
-          }
-        }}
-        onCancel={() => setTargetDeletingCol(null)}
-      />
-
-      {/* Item Quick Action Modal on Long Press */}
-      <ItemQuickActionModal
-        visible={!!itemActionTarget}
-        target={itemActionTarget}
-        onClose={() => setItemActionTarget(null)}
-        onOpenLink={handleOpenLink}
-        onTogglePin={(it) => {
-          togglePin(it.id);
-          notifyTogglePinToast(it.isPinned);
-        }}
-        onShare={handleShareItem}
-        onDelete={(it) => setDeletingItem(it)}
-        onOpenDetail={(it) => router.push(`/link/${it.id}`)}
-      />
-
-      {/* Delete Item Confirmation Modal */}
-      <NeoConfirmModal
-        visible={!!deletingItem}
-        title={`Hapus Simpanan?`}
-        message={
-          deletingItem
-            ? `Hapus "${deletingItem.title}"? Kamu bisa membatalkannya lewat tombol Urungkan.`
-            : ""
-        }
-        confirmText="Ya, Hapus"
-        cancelText="Batal"
-        isDestructive
-        onConfirm={() => {
-          if (deletingItem) {
-            performDeleteLinkWithUndo(deletingItem);
-            setDeletingItem(null);
-          }
-        }}
-        onCancel={() => setDeletingItem(null)}
+      <QuickActionModalsHost
+        folderActionTarget={actionTarget}
+        onClearFolderAction={() => setActionTarget(null)}
+        itemActionTarget={itemActionTarget}
+        onClearItemAction={() => setItemActionTarget(null)}
       />
     </SafeAreaView>
   );
@@ -907,7 +791,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     paddingVertical: 0,
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    ...WEB_INPUT_RESET,
   },
   clearBtn: {
     width: 22,
