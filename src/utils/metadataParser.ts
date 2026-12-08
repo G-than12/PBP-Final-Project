@@ -39,6 +39,8 @@ async function fetchJsonWithTimeout<T>(
   try {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) return null;
+    const contentType = res.headers?.get?.("content-type")?.toLowerCase() || "";
+    if (contentType.includes("text/html")) return null;
     return (await res.json()) as T;
   } catch {
     return null;
