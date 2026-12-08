@@ -5,6 +5,7 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  FlatList,
   StyleSheet,
   Dimensions,
   Animated,
@@ -50,6 +51,7 @@ import { NeoDropdownMenuModal } from "../../src/components/ui/NeoDropdownMenuMod
 import { CollectionEmptyState } from "../../src/components/collection/CollectionEmptyState";
 import { CollectionMenuSheet } from "../../src/components/collection/CollectionMenuSheet";
 import { HomeSpeedDialFab } from "../../src/components/home/HomeSpeedDialFab";
+import { useDebouncedValue } from "../../src/hooks/useDebouncedValue";
 import { countUrgentDeadlines } from "../../src/utils/deadlineNumberDetector";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
@@ -107,7 +109,7 @@ export default function CollectionScreen() {
 
   // Sorting dropdown state
   const [sortOption, setSortOption] = useState<SortOption>("newest");
-  const listAnim = useRef(new Animated.Value(0)).current;
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 160);
   const selectionBarTransition = useModalTransition(selectionMode, {
     enterType: "spring",
     tension: 92,
@@ -119,16 +121,6 @@ export default function CollectionScreen() {
     setSelectionMode(false);
     setSelectedIds([]);
   }, [id]);
-
-  useEffect(() => {
-    listAnim.setValue(0);
-    Animated.spring(listAnim, {
-      toValue: 1,
-      tension: 82,
-      friction: 8,
-      useNativeDriver: Platform.OS !== "web",
-    }).start();
-  }, [id, filterType, sortOption, layoutMode, listAnim]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [sortMenuPos, setSortMenuPos] = useState({ top: 0, right: 0 });
   const sortBtnRef = useRef<React.ComponentRef<typeof TouchableOpacity>>(null);
@@ -191,8 +183,8 @@ export default function CollectionScreen() {
   const displayedItems = useMemo(() => {
     let result = [...collectionItems];
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearchQuery.trim()) {
+      const q = debouncedSearchQuery.toLowerCase();
       result = result.filter(
         (it) =>
           it.title.toLowerCase().includes(q) ||
@@ -223,7 +215,7 @@ export default function CollectionScreen() {
     }
 
     return result;
-  }, [collectionItems, searchQuery, filterType, sortOption]);
+  }, [collectionItems, debouncedSearchQuery, filterType, sortOption]);
 
   const unreviewedCount = useMemo(
     () => collectionItems.filter((it) => !it.isReviewed).length,
@@ -326,6 +318,266 @@ export default function CollectionScreen() {
     );
   }
 
+  const collectionListHeader = (
+    <>
+      {/* Figma Collection Banner */}
+      <View
+        style={[
+          styles.collectionBanner,
+          {
+            backgroundColor: currentCollection.color,
+            borderColor: isDark ? "#4A4640" : "#000000",
+          },
+        ]}
+      >
+        <View style={[styles.bannerIconSquare, { borderColor: isDark ? "#4A4640" : "#000000" }]}>
+          <AppIcon name={currentCollection.icon} size={24} color="#000000" />
+        </View>
+        <View style={styles.bannerTextCol}>
+          <Text style={styles.bannerTag}>
+            {parentCollection ? `SUBKOLEKSI · ${parentCollection.name.toUpperCase()}` : "KOLEKSI"}
+          </Text>
+          <Text style={styles.bannerTitle} numberOfLines={1}>
+            {currentCollection.name}
+          </Text>
+        </View>
+      </View>
+
+      {/* Search in this collection */}
+      <View
+        style={[
+          styles.searchBar,
+          {
+            backgroundColor: theme.surface,
+            borderColor: isDark ? "#4A4640" : "#000000",
+          },
+        ]}
+      >
+        <Search size={16} color={theme.textSecondary} />
+        <TextInput
+          style={[styles.searchInput, { color: theme.text }]}
+          placeholder={`Cari di ${currentCollection.name}...`}
+          placeholderTextColor={theme.textSecondary}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity
+            onPress={() => setSearchQuery("")}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Hapus pencarian"
+          >
+            <X size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Subcollections Section (1 level under root collection) */}
+      {!isSubcollection && subcollections.length > 0 && (
+        <View style={styles.subSection}>
+          <View style={styles.subHead}>
+            <Text style={[styles.sectionLabel, { color: theme.text }]}>
+              SUBKOLEKSI ({subcollections.length})
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.addSubBtn,
+                { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
+              ]}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setShowSubSheet(true);
+              }}
+            >
+              <Plus size={12} color={theme.text} strokeWidth={3} />
+              <Text style={[styles.addSubBtnText, { color: theme.text }]}>Subkoleksi</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.subGrid}>
+            {subcollections.map((sub) => {
+              const subItemCount = items.filter((it) => it.collectionId === sub.id).length;
+              const subFreshCount = items.filter(
+                (it) => it.collectionId === sub.id && !it.isReviewed
+              ).length;
+              return (
+                <View key={sub.id} style={styles.gridHalf}>
+                  <ManilaFolderCard
+                    collection={sub}
+                    itemCount={subItemCount}
+                    freshCount={subFreshCount}
+                    showSubcollectionCount={false}
+                    onPress={() => router.push(`/collection/${sub.id}`)}
+                    onLongPress={(rect) => {
+                      setActionTarget({
+                        collection: sub,
+                        itemCount: subItemCount,
+                        rect,
+                      });
+                    }}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {/* Quick Filter Chips & Items Section Header */}
+      {collectionItems.length > 0 && (
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickFilterScroll}
+            style={styles.quickFilterRow}
+          >
+            {quickFilters.map((chip) => {
+              const isActive = filterType === chip.id;
+              return (
+                <TouchableOpacity
+                  key={chip.id}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setFilterType(chip.id);
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityLabel={`${chip.label} (${chip.count})`}
+                  accessibilityState={{ selected: isActive }}
+                  style={[
+                    styles.filterPill,
+                    {
+                      borderColor: isDark && !isActive ? "#4A4640" : "#000000",
+                      backgroundColor: isActive ? "#F7CB54" : theme.surface,
+                    },
+                    isActive && styles.filterPillShadow,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      { color: isActive ? "#000000" : theme.text },
+                    ]}
+                    maxFontSizeMultiplier={1.25}
+                  >
+                    {chip.label} ({chip.count})
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          <View style={styles.itemsSectionHead}>
+            <Text style={[styles.sectionLabel, { color: theme.textMuted, marginBottom: 0 }]}>
+              SIMPANAN ({displayedItems.length})
+            </Text>
+
+            <View style={styles.sortContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.compactToolBtn,
+                  {
+                    backgroundColor: selectionMode ? "#F7CB54" : theme.surface,
+                    borderColor: selectionMode ? "#000000" : isDark ? "#4A4640" : "#000000",
+                  },
+                ]}
+                activeOpacity={0.8}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  if (selectionMode) {
+                    exitSelectionMode();
+                  } else {
+                    setSelectionMode(true);
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={selectionMode ? "Batal pilih banyak" : "Pilih banyak"}
+                accessibilityState={{ checked: selectionMode }}
+              >
+                <CheckSquare
+                  size={13}
+                  color={selectionMode ? "#000000" : theme.text}
+                  strokeWidth={2.5}
+                />
+                <Text
+                  style={[
+                    styles.compactToolText,
+                    { color: selectionMode ? "#000000" : theme.text },
+                  ]}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {selectionMode ? "Batal" : "Pilih"}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.layoutToggleBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: isDark ? "#4A4640" : "#000000",
+                  },
+                ]}
+                activeOpacity={0.8}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setLayoutMode((prev) =>
+                    prev === "grid" ? "horizontal" : "grid"
+                  );
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  layoutMode === "grid" ? "Ubah ke tampilan daftar" : "Ubah ke tampilan grid"
+                }
+              >
+                {layoutMode === "grid" ? (
+                  <List size={14} color={theme.text} strokeWidth={2.5} />
+                ) : (
+                  <LayoutGrid size={14} color={theme.text} strokeWidth={2.5} />
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                ref={sortBtnRef}
+                style={[
+                  styles.sortPill,
+                  styles.sortDropdownPill,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: isDark ? "#4A4640" : "#000000",
+                  },
+                ]}
+                activeOpacity={0.8}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  openSortMenu();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Urutkan simpanan"
+                accessibilityState={{ expanded: sortMenuVisible }}
+              >
+                <Text
+                  style={[styles.sortPillText, { color: theme.text }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
+                >
+                  {sortOption === "newest"
+                    ? "Terbaru"
+                    : sortOption === "oldest"
+                    ? "Terlama"
+                    : "Nama A–Z"}
+                </Text>
+                <ChevronDown size={13} color={theme.text} strokeWidth={2.5} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </>
+      )}
+    </>
+  );
+
   return (
     <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: theme.background }]}>
       <ScreenEntrance triggerKey={id}>
@@ -386,268 +638,21 @@ export default function CollectionScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
+      <FlatList
+        key={layoutMode}
+        data={displayedItems}
+        numColumns={layoutMode === "grid" ? 2 : 1}
+        keyExtractor={(item, index) => `${item.id}-${index}`}
+        columnWrapperStyle={layoutMode === "grid" ? styles.flatGridRow : undefined}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-      >
-        {/* Figma Collection Banner */}
-        <View
-          style={[
-            styles.collectionBanner,
-            {
-              backgroundColor: currentCollection.color,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <View style={[styles.bannerIconSquare, { borderColor: isDark ? "#4A4640" : "#000000" }]}>
-            <AppIcon name={currentCollection.icon} size={24} color="#000000" />
-          </View>
-          <View style={styles.bannerTextCol}>
-            <Text style={styles.bannerTag}>
-              {parentCollection ? `SUBKOLEKSI · ${parentCollection.name.toUpperCase()}` : "KOLEKSI"}
-            </Text>
-            <Text style={styles.bannerTitle} numberOfLines={1}>
-              {currentCollection.name}
-            </Text>
-          </View>
-        </View>
-
-        {/* Search in this collection */}
-        <View
-          style={[
-            styles.searchBar,
-            {
-              backgroundColor: theme.surface,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <Search size={16} color={theme.textSecondary} />
-          <TextInput
-            style={[styles.searchInput, { color: theme.text }]}
-            placeholder={`Cari di ${currentCollection.name}...`}
-            placeholderTextColor={theme.textSecondary}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity
-              onPress={() => setSearchQuery("")}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel="Hapus pencarian"
-            >
-              <X size={16} color={theme.textSecondary} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Subcollections Section (1 level under root collection) */}
-        {!isSubcollection && subcollections.length > 0 && (
-          <View style={styles.subSection}>
-            <View style={styles.subHead}>
-              <Text style={[styles.sectionLabel, { color: theme.text }]}>
-                SUBKOLEKSI ({subcollections.length})
-              </Text>
-              <TouchableOpacity
-                style={[
-                  styles.addSubBtn,
-                  { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setShowSubSheet(true);
-                }}
-              >
-                <Plus size={12} color={theme.text} strokeWidth={3} />
-                <Text style={[styles.addSubBtnText, { color: theme.text }]}>Subkoleksi</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.subGrid}>
-              {subcollections.map((sub) => {
-                const subItemCount = items.filter((it) => it.collectionId === sub.id).length;
-                const subFreshCount = items.filter(
-                  (it) => it.collectionId === sub.id && !it.isReviewed
-                ).length;
-                return (
-                  <View key={sub.id} style={styles.gridHalf}>
-                    <ManilaFolderCard
-                      collection={sub}
-                      itemCount={subItemCount}
-                      freshCount={subFreshCount}
-                      showSubcollectionCount={false}
-                      onPress={() => router.push(`/collection/${sub.id}`)}
-                      onLongPress={(rect) => {
-                        setActionTarget({
-                          collection: sub,
-                          itemCount: subItemCount,
-                          rect,
-                        });
-                      }}
-                    />
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* Quick Filter Chips & Items Section Header */}
-        {collectionItems.length > 0 && (
-          <>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.quickFilterScroll}
-              style={styles.quickFilterRow}
-            >
-              {quickFilters.map((chip) => {
-                const isActive = filterType === chip.id;
-                return (
-                  <TouchableOpacity
-                    key={chip.id}
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      setFilterType(chip.id);
-                    }}
-                    accessibilityRole="tab"
-                    accessibilityLabel={`${chip.label} (${chip.count})`}
-                    accessibilityState={{ selected: isActive }}
-                    style={[
-                      styles.filterPill,
-                      {
-                        borderColor: isDark && !isActive ? "#4A4640" : "#000000",
-                        backgroundColor: isActive ? "#F7CB54" : theme.surface,
-                      },
-                      isActive && styles.filterPillShadow,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.filterPillText,
-                        { color: isActive ? "#000000" : theme.text },
-                      ]}
-                      maxFontSizeMultiplier={1.25}
-                    >
-                      {chip.label} ({chip.count})
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            <View style={styles.itemsSectionHead}>
-              <Text style={[styles.sectionLabel, { color: theme.textMuted, marginBottom: 0 }]}>
-                SIMPANAN ({displayedItems.length})
-              </Text>
-
-              <View style={styles.sortContainer}>
-                <TouchableOpacity
-                  style={[
-                    styles.compactToolBtn,
-                    {
-                      backgroundColor: selectionMode ? "#F7CB54" : theme.surface,
-                      borderColor: selectionMode ? "#000000" : isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    if (selectionMode) {
-                      exitSelectionMode();
-                    } else {
-                      setSelectionMode(true);
-                    }
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={selectionMode ? "Batal pilih banyak" : "Pilih banyak"}
-                  accessibilityState={{ checked: selectionMode }}
-                >
-                  <CheckSquare
-                    size={13}
-                    color={selectionMode ? "#000000" : theme.text}
-                    strokeWidth={2.5}
-                  />
-                  <Text
-                    style={[
-                      styles.compactToolText,
-                      { color: selectionMode ? "#000000" : theme.text },
-                    ]}
-                    maxFontSizeMultiplier={1.2}
-                  >
-                    {selectionMode ? "Batal" : "Pilih"}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.layoutToggleBtn,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setLayoutMode((prev) =>
-                      prev === "grid" ? "horizontal" : "grid"
-                    );
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    layoutMode === "grid" ? "Ubah ke tampilan daftar" : "Ubah ke tampilan grid"
-                  }
-                >
-                  {layoutMode === "grid" ? (
-                    <List size={14} color={theme.text} strokeWidth={2.5} />
-                  ) : (
-                    <LayoutGrid size={14} color={theme.text} strokeWidth={2.5} />
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  ref={sortBtnRef}
-                  style={[
-                    styles.sortPill,
-                    styles.sortDropdownPill,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    openSortMenu();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Urutkan simpanan"
-                  accessibilityState={{ expanded: sortMenuVisible }}
-                >
-                  <Text
-                    style={[styles.sortPillText, { color: theme.text }]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.25}
-                  >
-                    {sortOption === "newest"
-                      ? "Terbaru"
-                      : sortOption === "oldest"
-                      ? "Terlama"
-                      : "Nama A–Z"}
-                  </Text>
-                  <ChevronDown size={13} color={theme.text} strokeWidth={2.5} />
-                </TouchableOpacity>
-              </View>
-            </View>
-          </>
-        )}
-
-        {/* Empty State vs Grid / List */}
-        {displayedItems.length === 0 ? (
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS !== "web"}
+        ListHeaderComponent={collectionListHeader}
+        ListEmptyComponent={
           <CollectionEmptyState
             searchQuery={searchQuery}
             filterType={filterType}
@@ -657,63 +662,34 @@ export default function CollectionScreen() {
             onOpenGuide={() => setShowGuideModal(true)}
             onAddLink={() => setShowSaveSheet(true)}
           />
-        ) : (
-          <Animated.View
-            style={[
-              layoutMode === "grid" ? styles.itemGrid : styles.itemList,
-              {
-                opacity: listAnim,
-                transform: [
-                  {
-                    translateY: listAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [14, 0],
-                    }),
-                  },
-                  {
-                    scale: listAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.98, 1],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          >
-            {displayedItems.map((item, index) => (
-              <View
-                key={`${item.id}-${index}`}
-                style={
-                  layoutMode === "grid" ? styles.gridHalf : styles.singleItemWrap
+        }
+        renderItem={({ item }) => (
+          <View style={layoutMode === "grid" ? styles.gridHalf : styles.singleItemWrap}>
+            <FigmaItemCard
+              item={item}
+              showCollection={false}
+              layout={layoutMode}
+              selectionMode={selectionMode}
+              isSelected={selectedIdSet.has(item.id)}
+              onPress={() => {
+                if (selectionMode) {
+                  toggleSelectItem(item.id);
+                } else {
+                  router.push(`/link/${item.id}`);
                 }
-              >
-                <FigmaItemCard
-                  item={item}
-                  showCollection={false}
-                  layout={layoutMode}
-                  selectionMode={selectionMode}
-                  isSelected={selectedIdSet.has(item.id)}
-                  onPress={() => {
-                    if (selectionMode) {
-                      toggleSelectItem(item.id);
-                    } else {
-                      router.push(`/link/${item.id}`);
-                    }
-                  }}
-                  onLongPress={(rect) => {
-                    if (selectionMode) return;
-                    setItemActionTarget({
-                      item,
-                      rect,
-                      layout: layoutMode,
-                    });
-                  }}
-                />
-              </View>
-            ))}
-          </Animated.View>
+              }}
+              onLongPress={(rect) => {
+                if (selectionMode) return;
+                setItemActionTarget({
+                  item,
+                  rect,
+                  layout: layoutMode,
+                });
+              }}
+            />
+          </View>
         )}
-      </ScrollView>
+      />
       </ScreenEntrance>
 
       {/* Multi-Select Floating Batch Bar OR Add FAB */}
@@ -1325,6 +1301,9 @@ const styles = StyleSheet.create({
   itemGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  flatGridRow: {
     justifyContent: "space-between",
   },
   itemList: {
