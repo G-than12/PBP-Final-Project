@@ -93,7 +93,7 @@ export function NeoToast() {
 
   const tone: NeoToastTone = activeToast.tone || "success";
   const borderColor = isDark ? "#4A4640" : "#000000";
-  const bottomOffset = Math.max(insets.bottom, 14) + 12;
+  const topOffset = Math.max(insets.top, 10) + 8;
 
   const handleActionPress = () => {
     const action = activeToast.onAction;
@@ -106,7 +106,7 @@ export function NeoToast() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.host, { bottom: bottomOffset }]}
+      style={[styles.host, { top: topOffset }]}
     >
       <Animated.View
         pointerEvents={toast ? "auto" : "none"}
@@ -123,11 +123,11 @@ export function NeoToast() {
                 translateY: Animated.add(
                   progress.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [34, 0],
+                    outputRange: [-34, 0],
                   }),
                   bumpAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0, 8],
+                    outputRange: [0, 6],
                   })
                 ),
               },

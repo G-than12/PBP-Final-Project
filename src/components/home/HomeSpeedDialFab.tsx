@@ -8,6 +8,7 @@ import {
   Pressable,
 } from "react-native";
 import * as Haptics from "expo-haptics";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Plus, Calendar } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_SM } from "../../constants/theme";
 
@@ -25,6 +26,9 @@ export function HomeSpeedDialFab({
   onOpenSaveLink,
 }: HomeSpeedDialFabProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const insets = useSafeAreaInsets();
+  const fabBottom = Math.max(insets.bottom, 16) + 8;
+  const dialBottom = fabBottom + 70;
   const [speedDialOpen, setSpeedDialOpen] = useState(false);
   const fabRotateAnim = useRef(new Animated.Value(0)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -113,7 +117,10 @@ export function HomeSpeedDialFab({
       )}
 
       {speedDialOpen && (
-        <View style={styles.speedDialContainer} pointerEvents="box-none">
+        <View
+          style={[styles.speedDialContainer, { bottom: dialBottom }]}
+          pointerEvents="box-none"
+        >
           <Animated.View
             style={[
               styles.speedDialRow,
@@ -219,7 +226,7 @@ export function HomeSpeedDialFab({
       )}
 
       <TouchableOpacity
-        style={styles.fabBtn}
+        style={[styles.fabBtn, { bottom: fabBottom }]}
         activeOpacity={0.85}
         onPress={toggleSpeedDial}
         accessibilityRole="button"

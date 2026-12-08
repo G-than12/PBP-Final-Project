@@ -218,18 +218,18 @@ npm run serve:web
 ## 🧪 Pengujian & Pemeriksaan Kualitas
 
 ```bash
-# Menjalankan seluruh unit & component test (12 berkas suite / 116 test)
+# Menjalankan seluruh unit & component test (12 berkas suite / 117 test)
 npm test
 
 # Pemeriksaan tipe TypeScript ketat lintas seluruh proyek
 npx tsc --noEmit
 ```
 
-Cakupan pengujian meliputi **12 berkas suite (116 test)**:
+Cakupan pengujian meliputi **12 berkas suite (117 test)**:
 - `src/utils/__tests__/` — `backupMerge`, `collectionHierarchy`, `deadlineNumberDetector`, `errors`, `metadataParser`, `reminderPlanner`, `syncMerge`, dan `thumbnailUrl`.
 - `src/store/__tests__/useSimpanInStore.test.ts` — CRUD koleksi & tautan, proteksi subkoleksi 2 tingkat, *batch actions*, *undo snapshot*, sinkronisasi antrean, dan isolasi workspace akun.
 - `src/services/__tests__/supabaseSync.test.ts` — terjemahan error auth, merge + push lokal/remote Supabase dengan mock client, soft delete tombstone, serta deteksi error skema `deleted_at`.
-- `src/components/__tests__/` — `collectionFilters.test.ts` & `uiComponents.test.tsx` (render SSR `CollectionEmptyState`, `CollectionBatchActionBar`, `CollectionSubfoldersSection`, `NeoButton`, `TagBadge`).
+- `src/components/__tests__/` — `collectionFilters.test.ts` & `uiComponents.test.tsx` (render SSR `CollectionEmptyState`, `CollectionBatchActionBar`, `CollectionSubfoldersSection`, `NeoButton`, `TagBadge`, `NeoToast`).
 
 ---
 

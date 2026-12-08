@@ -19,6 +19,7 @@ type RNMockProps = Record<string, unknown> & {
   accessibilityLabel?: string;
   accessibilityRole?: string;
   disabled?: boolean;
+  style?: unknown;
 };
 
 class MockAnimatedValue {
@@ -29,6 +30,7 @@ class MockAnimatedValue {
   setValue(next: number) {
     this.value = next;
   }
+  stopAnimation() {}
   interpolate(config: { outputRange?: Array<number | string> }) {
     return config.outputRange?.[0] ?? this.value;
   }
@@ -38,9 +40,11 @@ let CollectionEmptyStateComp: typeof import("../collection/CollectionEmptyState"
 let CollectionBatchActionBarComp: typeof import("../collection/CollectionBatchActionBar").CollectionBatchActionBar;
 let CollectionSubfoldersSectionComp: typeof import("../collection/CollectionSubfoldersSection").CollectionSubfoldersSection;
 let NeoButtonComp: typeof import("../ui/NeoButton").NeoButton;
+let NeoToastComp: typeof import("../ui/NeoToast").NeoToast;
 let TagBadgeComp: typeof import("../ui/TagBadge").TagBadge;
 let ThemeLightPalette: typeof import("../../constants/theme").THEME_LIGHT;
 let useSimpanInStoreRef: typeof import("../../store/useSimpanInStore").useSimpanInStore;
+let useToastStoreRef: typeof import("../../store/useToastStore").useToastStore;
 
 function createHostComponent(tagName: string) {
   return function MockComponent(props: RNMockProps) {
@@ -57,6 +61,13 @@ function createHostComponent(tagName: string) {
     }
     if (typeof props.disabled === "boolean") {
       domProps.disabled = props.disabled;
+    }
+    if (props.style) {
+      const flat = Array.isArray(props.style)
+        ? Object.assign({}, ...props.style.filter(Boolean))
+        : (props.style as Record<string, unknown>);
+      if (flat.top !== undefined) domProps["data-top"] = String(flat.top);
+      if (flat.bottom !== undefined) domProps["data-bottom"] = String(flat.bottom);
     }
     return React.createElement(tagName, domProps, resolvedChildren);
   };
@@ -81,13 +92,23 @@ before(() => {
         Animated: {
           Value: MockAnimatedValue,
           View,
+          add: (a: unknown, b: unknown) => a ?? b,
           spring: () => ({ start: (cb?: () => void) => cb?.() }),
           timing: () => ({ start: (cb?: () => void) => cb?.() }),
+        },
+        Easing: {
+          out: (fn: (t: number) => number) => fn,
+          cubic: (t: number) => t,
         },
         View,
         Text,
         TouchableOpacity,
         Pressable,
+      };
+    }
+    if (request === "react-native-safe-area-context") {
+      return {
+        useSafeAreaInsets: () => ({ top: 20, bottom: 16, left: 0, right: 0 }),
       };
     }
     if (request === "@react-native-async-storage/async-storage") {
@@ -156,10 +177,12 @@ before(() => {
 
   ({ THEME_LIGHT: ThemeLightPalette } = require("../../constants/theme") as typeof import("../../constants/theme"));
   ({ useSimpanInStore: useSimpanInStoreRef } = require("../../store/useSimpanInStore") as typeof import("../../store/useSimpanInStore"));
+  ({ useToastStore: useToastStoreRef } = require("../../store/useToastStore") as typeof import("../../store/useToastStore"));
   ({ CollectionEmptyState: CollectionEmptyStateComp } = require("../collection/CollectionEmptyState") as typeof import("../collection/CollectionEmptyState"));
   ({ CollectionBatchActionBar: CollectionBatchActionBarComp } = require("../collection/CollectionBatchActionBar") as typeof import("../collection/CollectionBatchActionBar"));
   ({ CollectionSubfoldersSection: CollectionSubfoldersSectionComp } = require("../collection/CollectionSubfoldersSection") as typeof import("../collection/CollectionSubfoldersSection"));
   ({ NeoButton: NeoButtonComp } = require("../ui/NeoButton") as typeof import("../ui/NeoButton"));
+  ({ NeoToast: NeoToastComp } = require("../ui/NeoToast") as typeof import("../ui/NeoToast"));
   ({ TagBadge: TagBadgeComp } = require("../ui/TagBadge") as typeof import("../ui/TagBadge"));
 
   useSimpanInStoreRef.setState((prev) => ({
@@ -326,5 +349,35 @@ describe("UI Components SSR rendering", () => {
     );
     assert.match(tagHtml, /#resep/);
     assert.match(tagHtml, /aria-label="Hapus tag resep"/);
+  });
+
+  it("NeoToast renders at top safe-area offset away from the bottom-right FAB", () => {
+    const reactObj = React as unknown as {
+      useSyncExternalStore: (
+        sub: () => () => void,
+        getSnapshot: () => unknown,
+        getServerSnapshot?: () => unknown
+      ) => unknown;
+    };
+    const origUseSyncExternalStore = reactObj.useSyncExternalStore;
+    reactObj.useSyncExternalStore = (_sub, getSnapshot) => getSnapshot();
+
+    useToastStoreRef.getState().showToast({
+      message: "Tersimpan ke Utama",
+      tone: "success",
+      actionLabel: "Lihat",
+      onAction: () => {},
+    });
+
+    try {
+      const toastHtml = renderToStaticMarkup(React.createElement(NeoToastComp));
+      assert.match(toastHtml, /Tersimpan ke Utama/);
+      assert.match(toastHtml, /Lihat/);
+      assert.match(toastHtml, /data-top="28"/);
+      assert.equal(toastHtml.includes("data-bottom="), false);
+    } finally {
+      reactObj.useSyncExternalStore = origUseSyncExternalStore;
+      useToastStoreRef.getState().hideToast();
+    }
   });
 });
