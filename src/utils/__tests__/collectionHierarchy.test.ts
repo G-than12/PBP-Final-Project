@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Collection } from "../../types/models";
 import {
+  buildCollectionDirectoryEntries,
+  getCollectionBreadcrumb,
   getDescendantCollectionIds,
   getValidParentCollections,
   isValidParentChoice,
@@ -133,6 +135,50 @@ describe("collectionHierarchy", () => {
       const sanitized = sanitizeCollectionHierarchy(cols);
       const bread = sanitized.find((c) => c.id === "bread");
       assert.equal(bread?.parentId, "resep");
+    });
+  });
+
+  describe("buildCollectionDirectoryEntries & getCollectionBreadcrumb", () => {
+    it("orders system folder first, followed alphabetically by roots with nested subcollections directly below parents", () => {
+      const film = makeCol("film", "Film", null);
+      const anime = makeCol("anime", "Anime", "film");
+      const docu = makeCol("docu", "Dokumenter", "film");
+      const kerja = makeCol("kerja", "Kerja", "inbox");
+
+      const entries = buildCollectionDirectoryEntries([
+        anime,
+        film,
+        kerja,
+        rootInbox,
+        docu,
+      ]);
+
+      assert.deepEqual(
+        entries.map((e) => `${e.depth}:${e.collection.id}:${e.isLastChild}`),
+        [
+          "0:inbox:false",
+          "1:kerja:true",
+          "0:film:false",
+          "1:anime:false",
+          "1:docu:true",
+        ]
+      );
+      assert.equal(entries[1].parentName, "Utama");
+      assert.equal(entries[2].childCount, 2);
+    });
+
+    it("builds parent / child breadcrumb labels cleanly", () => {
+      const film = makeCol("film", "Film", null);
+      const anime = makeCol("anime", "Anime", "film");
+
+      assert.equal(
+        getCollectionBreadcrumb("anime", [rootInbox, film, anime]).pathLabel,
+        "Film / Anime"
+      );
+      assert.equal(
+        getCollectionBreadcrumb("inbox", [rootInbox, film, anime]).pathLabel,
+        "Utama"
+      );
     });
   });
 });

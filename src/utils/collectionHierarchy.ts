@@ -113,3 +113,96 @@ export function sanitizeCollectionHierarchy(collections: Collection[]): Collecti
     return col;
   });
 }
+
+export interface CollectionDirectoryEntry {
+  collection: Collection;
+  depth: 0 | 1;
+  parentName: string | null;
+  childCount: number;
+  isLastChild: boolean;
+}
+
+function compareCollectionNames(a: Collection, b: Collection): number {
+  const aSys = Boolean(a.isSystem || a.id === "inbox");
+  const bSys = Boolean(b.isSystem || b.id === "inbox");
+  if (aSys !== bSys) return aSys ? -1 : 1;
+  return a.name
+    .trim()
+    .localeCompare(b.name.trim(), "id", { sensitivity: "base", numeric: true });
+}
+
+/**
+ * Flattens collections into a deterministic directory-tree order:
+ * each root folder is immediately followed by its direct subcollections.
+ */
+export function buildCollectionDirectoryEntries(
+  collections: Collection[]
+): CollectionDirectoryEntry[] {
+  const clean = sanitizeCollectionHierarchy(collections);
+  const childrenByParent = new Map<string, Collection[]>();
+  const roots: Collection[] = [];
+
+  for (const col of clean) {
+    if (!col || !col.id) continue;
+    if (!col.parentId) {
+      roots.push(col);
+    } else {
+      const list = childrenByParent.get(col.parentId) || [];
+      list.push(col);
+      childrenByParent.set(col.parentId, list);
+    }
+  }
+
+  roots.sort(compareCollectionNames);
+
+  const entries: CollectionDirectoryEntry[] = [];
+  for (const root of roots) {
+    const children = (childrenByParent.get(root.id) || []).sort(
+      compareCollectionNames
+    );
+    entries.push({
+      collection: root,
+      depth: 0,
+      parentName: null,
+      childCount: children.length,
+      isLastChild: false,
+    });
+    children.forEach((child, idx) => {
+      entries.push({
+        collection: child,
+        depth: 1,
+        parentName: root.name,
+        childCount: 0,
+        isLastChild: idx === children.length - 1,
+      });
+    });
+  }
+
+  return entries;
+}
+
+/**
+ * Returns the target collection, optional parent, and compact breadcrumb label.
+ */
+export function getCollectionBreadcrumb(
+  collectionId: string,
+  collections: Collection[]
+): {
+  collection: Collection | null;
+  parent: Collection | null;
+  pathLabel: string;
+} {
+  const clean = sanitizeCollectionHierarchy(collections);
+  const col = clean.find((c) => c.id === collectionId) || clean[0] || null;
+  if (!col) {
+    return { collection: null, parent: null, pathLabel: "Utama" };
+  }
+  const parent = col.parentId
+    ? clean.find((c) => c.id === col.parentId) || null
+    : null;
+  return {
+    collection: col,
+    parent,
+    pathLabel: parent ? `${parent.name} / ${col.name}` : col.name,
+  };
+}

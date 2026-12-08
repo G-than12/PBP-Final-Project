@@ -22,6 +22,8 @@ import {
   Clock,
   AlertTriangle,
   ExternalLink,
+  Tag as TagIcon,
+  FileText,
 } from "lucide-react-native";
 import { Collection } from "../../types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
@@ -39,13 +41,16 @@ import {
   detectDeadlineFromText,
   formatDeadlineDate,
   calculateReminderTimestamp,
+  getDeadlineStatus,
+  getQuickReminderPresets,
 } from "../../utils/deadlineNumberDetector";
 import { scheduleDeadlineNotification } from "../../utils/notificationManager";
 import { NeoBottomSheet } from "../ui/NeoBottomSheet";
 import { NeoButton } from "../ui/NeoButton";
-import { AppIcon } from "../ui/AppIcon";
 import { LinkThumbnail } from "../ui/LinkThumbnail";
+import { PlatformLogo } from "../ui/PlatformLogo";
 import { TagBadge } from "../ui/TagBadge";
+import { CollectionDirectoryPicker } from "./CollectionDirectoryPicker";
 import { DeadlinePickerSheet } from "./DeadlinePickerSheet";
 
 interface SaveLinkSheetProps {
@@ -72,6 +77,15 @@ interface SaveLinkSheetProps {
   onRequestCreateCollection: () => void;
 }
 
+const REMINDER_TIMING_OPTIONS: Array<{
+  id: "h3" | "h1" | "h0";
+  label: string;
+}> = [
+  { id: "h3", label: "H-3" },
+  { id: "h1", label: "H-1" },
+  { id: "h0", label: "Hari H" },
+];
+
 export function SaveLinkSheet({
   visible,
   collections,
@@ -91,6 +105,7 @@ export function SaveLinkSheet({
   );
   const items = useSimpanInStore((state) => state.items);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const borderCol = isDark ? "#4A4640" : "#000000";
 
   const [url, setUrl] = useState(initialUrl);
   const [title, setTitle] = useState("");
@@ -109,7 +124,12 @@ export function SaveLinkSheet({
   const [metaNotice, setMetaNotice] = useState<string | null>(null);
   const [showDuplicateConfirm, setShowDuplicateConfirm] = useState(false);
 
-  // Deadline & Smart Reminder State
+  // Progressive disclosure drawers
+  const [showTagsDrawer, setShowTagsDrawer] = useState(false);
+  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [showReminderDrawer, setShowReminderDrawer] = useState(false);
+
+  // Reminder state
   const [deadline, setDeadline] = useState<number | null>(null);
   const [reminderTiming, setReminderTiming] = useState<"h3" | "h1" | "h0" | "custom">("h1");
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
@@ -120,6 +140,16 @@ export function SaveLinkSheet({
     if (combined.length < 3) return null;
     return detectDeadlineFromText(combined);
   }, [deadline, title, description, notes, url]);
+
+  const quickReminderPresets = useMemo(
+    () => (visible ? getQuickReminderPresets() : []),
+    [visible]
+  );
+
+  const activeDeadlineStatus = useMemo(
+    () => (deadline ? getDeadlineStatus(deadline) : null),
+    [deadline]
+  );
 
   const isTitleManualRef = useRef(false);
   const isDescManualRef = useRef(false);
@@ -168,7 +198,7 @@ export function SaveLinkSheet({
       setMetaNotice(meta.notice || null);
     } catch {
       if (reqId !== fetchRequestIdRef.current) return;
-      setMetaNotice("Gagal mengambil pratinjau tautan otomatis.");
+      setMetaNotice("Pratinjau tidak bisa dimuat otomatis, kamu bisa isi judulnya langsung.");
     } finally {
       if (reqId === fetchRequestIdRef.current) {
         setIsFetchingMeta(false);
@@ -226,6 +256,9 @@ export function SaveLinkSheet({
     setDeadline(null);
     setReminderTiming("h1");
     setShowDeadlineModal(false);
+    setShowTagsDrawer(false);
+    setShowNotesDrawer(false);
+    setShowReminderDrawer(false);
     setDetectedPlatform("Web");
     setIsFetchingMeta(false);
     setMetaNotice(null);
@@ -243,7 +276,6 @@ export function SaveLinkSheet({
     }
 
     if (visible) {
-      // Always reset all fields to completely fresh and empty upon opening
       resetAllFields();
 
       if (defaultCollectionId) {
@@ -252,7 +284,6 @@ export function SaveLinkSheet({
         setSelectedColId(collections[0].id);
       }
 
-      // Only populate URL if explicitly provided from parent (e.g. Quick Save Bar)
       if (initialUrl && initialUrl.trim()) {
         handleUrlChange(initialUrl.trim(), true);
       }
@@ -270,10 +301,6 @@ export function SaveLinkSheet({
       }
     };
   }, [visible, initialUrl, defaultCollectionId]);
-
-  const handleCloseSheet = () => {
-    onClose();
-  };
 
   const handlePaste = async () => {
     Haptics.selectionAsync();
@@ -359,7 +386,9 @@ export function SaveLinkSheet({
     onSave({
       url: cleanUrl,
       title: finalTitle,
-      description: preserveFormattingDescription(description.trim()) || parsed.inferredDescription,
+      description:
+        preserveFormattingDescription(description.trim()) ||
+        parsed.inferredDescription,
       source: detectedPlatform,
       author: author.trim() || undefined,
       collectionId: selectedColId,
@@ -377,7 +406,7 @@ export function SaveLinkSheet({
   const handleSave = async () => {
     if (!url.trim()) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      setMetaNotice("Silakan masukkan atau tempel URL tautan terlebih dahulu.");
+      setMetaNotice("Tempel atau tulis dulu tautan yang mau disimpan.");
       return;
     }
 
@@ -393,14 +422,17 @@ export function SaveLinkSheet({
     await commitSave();
   };
 
-  const selectedCol = collections.find((c) => c.id === selectedColId) || collections[0];
+  const selectedCol =
+    collections.find((c) => c.id === selectedColId) || collections[0];
+  const hasUrlPreview = url.trim().length > 4;
+  const hasNotesContent = Boolean(notes.trim());
 
   return (
     <NeoBottomSheet
       key={isDark ? "dark" : "light"}
       visible={visible}
-      title="Simpan Link"
-      onClose={handleCloseSheet}
+      title="Simpan Tautan"
+      onClose={onClose}
     >
       <ScrollView
         ref={scrollViewRef}
@@ -409,21 +441,34 @@ export function SaveLinkSheet({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* URL Input */}
-        <View style={styles.inputGroup}>
-          <Text style={[styles.label, { color: theme.text }]}>URL Link</Text>
+        {/* 1. URL Input */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.label, { color: theme.text, marginBottom: 0 }]}>
+              Tautan
+            </Text>
+            {hasUrlPreview && (
+              <View style={styles.platformInlineBadge}>
+                <PlatformLogo platform={detectedPlatform} size={13} />
+                <Text style={[styles.platformInlineText, { color: theme.textMuted }]}>
+                  {detectedPlatform}
+                </Text>
+              </View>
+            )}
+          </View>
+
           <View
             style={[
               styles.inputRow,
               {
                 backgroundColor: theme.cardSecondary,
-                borderColor: isDark ? "#4A4640" : "#000000",
+                borderColor: borderCol,
               },
             ]}
           >
             <TextInput
               style={[styles.inputField, { color: theme.text }]}
-              placeholder="https://..."
+              placeholder="Tempel atau ketik link (https://...)"
               placeholderTextColor={theme.textSecondary}
               value={url}
               onChangeText={(val) => handleUrlChange(val, false)}
@@ -431,17 +476,30 @@ export function SaveLinkSheet({
               autoCorrect={false}
               keyboardType="url"
             />
+            {url.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  resetAllFields();
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                style={styles.clearUrlBtn}
+                accessibilityLabel="Bersihkan tautan"
+              >
+                <X size={15} color={theme.textMuted} strokeWidth={2.5} />
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
               style={[
                 styles.pasteBtn,
                 {
                   backgroundColor: theme.surface,
-                  borderColor: isDark ? "#4A4640" : "#000000",
+                  borderColor: borderCol,
                 },
               ]}
               onPress={handlePaste}
             >
-              <ClipboardIcon size={14} color={theme.text} />
+              <ClipboardIcon size={13} color={theme.text} />
               <Text style={[styles.pasteText, { color: theme.text }]}>Tempel</Text>
             </TouchableOpacity>
           </View>
@@ -460,7 +518,7 @@ export function SaveLinkSheet({
           >
             <View style={styles.duplicateHeader}>
               <AlertTriangle
-                size={16}
+                size={15}
                 color={isDark ? "#F4C430" : "#8A5A00"}
                 strokeWidth={2.4}
               />
@@ -470,20 +528,19 @@ export function SaveLinkSheet({
                   { color: isDark ? "#F4C430" : "#5C3D00" },
                 ]}
               >
-                URL ini sudah pernah disimpan
+                Tautan ini sudah ada di koleksi {duplicateCollectionName}
               </Text>
             </View>
-            <Text
-              style={[
-                styles.duplicateBody,
-                { color: isDark ? "#E5DEC9" : "#2D2200" },
-              ]}
-              numberOfLines={2}
-            >
-              Tersimpan sebagai &ldquo;{duplicateItem.title}&rdquo; di koleksi{" "}
-              {duplicateCollectionName}.
-            </Text>
             <View style={styles.duplicateFooter}>
+              <Text
+                style={[
+                  styles.duplicateBody,
+                  { color: isDark ? "#E5DEC9" : "#2D2200" },
+                ]}
+                numberOfLines={1}
+              >
+                {duplicateItem.title}
+              </Text>
               <TouchableOpacity
                 style={[
                   styles.duplicateViewBtn,
@@ -495,23 +552,23 @@ export function SaveLinkSheet({
                 onPress={handleOpenDuplicateItem}
                 activeOpacity={0.8}
               >
-                <ExternalLink size={13} color={theme.text} strokeWidth={2.3} />
+                <ExternalLink size={12} color={theme.text} strokeWidth={2.3} />
                 <Text style={[styles.duplicateViewBtnText, { color: theme.text }]}>
-                  Lihat Simpanan
+                  Buka
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
         )}
 
-        {/* Live Metadata & Thumbnail Preview */}
-        {url.trim().length > 4 && (
+        {/* 2. Unified Live Preview & Editable Title (No Duplicate Boxes) */}
+        {hasUrlPreview ? (
           <View
             style={[
               styles.previewCard,
               {
                 backgroundColor: theme.cardSecondary,
-                borderColor: isDark ? "#4A4640" : "#000000",
+                borderColor: borderCol,
               },
             ]}
           >
@@ -523,16 +580,16 @@ export function SaveLinkSheet({
             />
             <View style={styles.previewBody}>
               <View style={styles.previewTopRow}>
-                <View style={styles.previewBadge}>
-                  <Text style={styles.previewBadgeText}>{detectedPlatform}</Text>
-                </View>
+                <Text style={[styles.previewMicroLabel, { color: theme.textMuted }]}>
+                  {isFetchingMeta ? "Mengambil info tautan..." : "Judul tautan"}
+                </Text>
                 {isFetchableUrl(url) && (
                   <TouchableOpacity
                     style={[
                       styles.refreshMetaBtn,
                       {
                         backgroundColor: theme.surface,
-                        borderColor: isDark ? "#4A4640" : "#000000",
+                        borderColor: borderCol,
                       },
                     ]}
                     onPress={handleManualRefreshMeta}
@@ -541,29 +598,49 @@ export function SaveLinkSheet({
                     {isFetchingMeta ? (
                       <ActivityIndicator size="small" color={theme.text} />
                     ) : (
-                      <RefreshCw size={12} color={theme.text} />
+                      <RefreshCw size={11} color={theme.text} />
                     )}
                     <Text style={[styles.refreshMetaText, { color: theme.text }]}>
-                      {isFetchingMeta ? "Memuat..." : "Ambil Info"}
+                      {isFetchingMeta ? "Memuat" : "Segarkan"}
                     </Text>
                   </TouchableOpacity>
                 )}
               </View>
-              <Text
-                style={[styles.previewTitle, { color: theme.text }]}
-                numberOfLines={2}
-              >
-                {isFetchingMeta
-                  ? "Mengambil thumbnail, judul & deskripsi..."
-                  : title || "Judul otomatis"}
-              </Text>
-              <Text
-                style={[styles.previewDesc, { color: theme.textSecondary }]}
-                numberOfLines={2}
-              >
-                {description || "Deskripsi akan terisi otomatis dari tautan."}
-              </Text>
+
+              <TextInput
+                style={[styles.inlinePreviewTitleInput, { color: theme.text }]}
+                placeholder="Beri judul biar gampang dicari..."
+                placeholderTextColor={theme.textSecondary}
+                value={title}
+                onChangeText={(txt) => {
+                  isTitleManualRef.current = txt.trim().length > 0;
+                  setTitle(txt);
+                }}
+                multiline
+                maxLength={160}
+              />
             </View>
+          </View>
+        ) : (
+          <View style={styles.sectionBlock}>
+            <Text style={[styles.label, { color: theme.text }]}>Judul</Text>
+            <TextInput
+              style={[
+                styles.singleInput,
+                {
+                  backgroundColor: theme.cardSecondary,
+                  borderColor: borderCol,
+                  color: theme.text,
+                },
+              ]}
+              placeholder="Boleh dikosongkan, nanti terisi dari link"
+              placeholderTextColor={theme.textSecondary}
+              value={title}
+              onChangeText={(txt) => {
+                isTitleManualRef.current = txt.trim().length > 0;
+                setTitle(txt);
+              }}
+            />
           </View>
         )}
 
@@ -573,7 +650,7 @@ export function SaveLinkSheet({
               styles.noticeBox,
               {
                 backgroundColor: isDark ? "#2E2B28" : "#FFF8DF",
-                borderColor: isDark ? "#4A4640" : "#000000",
+                borderColor: borderCol,
               },
             ]}
           >
@@ -583,320 +660,476 @@ export function SaveLinkSheet({
           </View>
         )}
 
-        {/* Smart Deadline Suggestion Pill */}
+        {/* 3. Directory Tree Folder Selector */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.label, { color: theme.text, marginBottom: 0 }]}>
+              Simpan ke
+            </Text>
+            <TouchableOpacity onPress={onRequestCreateCollection}>
+              <Text style={styles.newColText}>+ Koleksi baru</Text>
+            </TouchableOpacity>
+          </View>
+
+          <CollectionDirectoryPicker
+            collections={collections}
+            selectedId={selectedColId}
+            onSelect={setSelectedColId}
+            isDark={isDark}
+            mode="collapsible"
+          />
+        </View>
+
+        {/* Smart Detected Date Suggestion */}
         {detectedDeadline && !deadline && (
           <TouchableOpacity
             style={[
               styles.detectedBox,
               {
                 backgroundColor: isDark ? "#2E2B28" : "#FFF8DF",
-                borderColor: isDark ? "#4A4640" : "#000000",
+                borderColor: borderCol,
               },
             ]}
             onPress={() => {
               Haptics.selectionAsync();
               setDeadline(detectedDeadline.dateTimestamp);
               setReminderTiming("h1");
+              setShowReminderDrawer(false);
             }}
             activeOpacity={0.8}
           >
             <View style={styles.detectedLeft}>
-              <Clock size={16} color={isDark ? "#F7CB54" : "#B45309"} strokeWidth={2.4} />
-              <View style={styles.detectedTextWrap}>
-                <Text style={[styles.detectedTitleText, { color: theme.text }]}>
-                  Tenggat Terdeteksi:{" "}
-                  <Text style={styles.detectedDateBold}>
-                    {detectedDeadline.formattedDate}
-                  </Text>
-                </Text>
-                <Text style={[styles.detectedSubText, { color: theme.textSecondary }]}>
-                  Ketuk untuk memasang pengingat
-                </Text>
-              </View>
+              <Clock
+                size={15}
+                color={isDark ? "#F7CB54" : "#B45309"}
+                strokeWidth={2.4}
+              />
+              <Text style={[styles.detectedTitleText, { color: theme.text }]}>
+                Ada tanggal{" "}
+                <Text style={styles.detectedDateBold}>
+                  {detectedDeadline.formattedDate}
+                </Text>{" "}
+                di link ini
+              </Text>
             </View>
             <View
               style={[
                 styles.detectedActionBadge,
                 {
                   backgroundColor: "#F7CB54",
-                  borderColor: isDark ? "#4A4640" : "#000000",
+                  borderColor: borderCol,
                 },
               ]}
             >
-              <Text style={styles.detectedActionText}>Pasang</Text>
+              <Text style={styles.detectedActionText}>Ingatkan H-1</Text>
             </View>
           </TouchableOpacity>
         )}
 
-        {/* Title Input + Pin Toggle Button */}
-        <View style={styles.inputGroup}>
-          <Text style={[styles.label, { color: theme.text }]}>Judul</Text>
-          <View style={styles.inputWithPinRow}>
-            <TextInput
-              style={[
-                styles.titleInputFlex,
-                {
-                  backgroundColor: theme.cardSecondary,
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                  color: theme.text,
-                },
-              ]}
-              placeholder="Judul tautan..."
-              placeholderTextColor={theme.textSecondary}
-              value={title}
-              onChangeText={(txt) => {
-                isTitleManualRef.current = txt.trim().length > 0;
-                setTitle(txt);
-              }}
-            />
+        {/* 4. Tactile Optional Action Pills (Progressive Disclosure) */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.actionPillsRow}>
             <TouchableOpacity
-              style={[
-                styles.pinToggleBtn,
-                {
-                  backgroundColor: isPinned ? "#F7CB54" : theme.cardSecondary,
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
+              activeOpacity={0.8}
               onPress={() => {
                 Haptics.selectionAsync();
-                setIsPinned(!isPinned);
+                setIsPinned((prev) => !prev);
               }}
-              activeOpacity={0.8}
-              accessibilityLabel={isPinned ? "Lepas sematan" : "Sematkan tautan"}
+              style={[
+                styles.actionPill,
+                {
+                  backgroundColor: isPinned ? "#F7CB54" : theme.cardSecondary,
+                  borderColor: isPinned ? "#000000" : borderCol,
+                },
+              ]}
             >
               <Pin
-                size={18}
-                color={isPinned ? "#000000" : theme.textSecondary}
+                size={14}
+                color={isPinned ? "#000000" : theme.text}
                 fill={isPinned ? "#000000" : "transparent"}
+                strokeWidth={2.3}
               />
+              <Text
+                style={[
+                  styles.actionPillText,
+                  { color: isPinned ? "#000000" : theme.text },
+                ]}
+              >
+                {isPinned ? "Disematkan" : "Sematkan"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setShowTagsDrawer((prev) => !prev);
+              }}
+              style={[
+                styles.actionPill,
+                {
+                  backgroundColor:
+                    showTagsDrawer || tags.length > 0
+                      ? isDark
+                        ? "#2A3631"
+                        : "#EBFBF5"
+                      : theme.cardSecondary,
+                  borderColor:
+                    showTagsDrawer || tags.length > 0
+                      ? isDark
+                        ? "#56A58A"
+                        : "#000000"
+                      : borderCol,
+                },
+              ]}
+            >
+              <TagIcon size={14} color={theme.text} strokeWidth={2.3} />
+              <Text style={[styles.actionPillText, { color: theme.text }]}>
+                {tags.length > 0 ? `Tag (${tags.length})` : "Tag"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setShowNotesDrawer((prev) => !prev);
+              }}
+              style={[
+                styles.actionPill,
+                {
+                  backgroundColor:
+                    showNotesDrawer || hasNotesContent
+                      ? isDark
+                        ? "#27313D"
+                        : "#EAF4FF"
+                      : theme.cardSecondary,
+                  borderColor:
+                    showNotesDrawer || hasNotesContent
+                      ? isDark
+                        ? "#6AA8E8"
+                        : "#000000"
+                      : borderCol,
+                },
+              ]}
+            >
+              <FileText size={14} color={theme.text} strokeWidth={2.3} />
+              <Text style={[styles.actionPillText, { color: theme.text }]}>
+                {hasNotesContent ? "Catatan ✓" : "Catatan"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setShowReminderDrawer((prev) => !prev);
+              }}
+              style={[
+                styles.actionPill,
+                {
+                  backgroundColor: deadline
+                    ? "#F7CB54"
+                    : showReminderDrawer
+                    ? isDark
+                      ? "#3A321E"
+                      : "#FFF4CC"
+                    : theme.cardSecondary,
+                  borderColor: deadline ? "#000000" : borderCol,
+                },
+              ]}
+            >
+              <Clock
+                size={14}
+                color={deadline ? "#000000" : theme.text}
+                strokeWidth={2.3}
+              />
+              <Text
+                style={[
+                  styles.actionPillText,
+                  { color: deadline ? "#000000" : theme.text },
+                ]}
+              >
+                {activeDeadlineStatus ? activeDeadlineStatus.badgeLabel : "Ingatkan"}
+              </Text>
             </TouchableOpacity>
           </View>
-        </View>
 
-        {/* Description Input */}
-        <View style={styles.inputGroup}>
-          <Text style={[styles.label, { color: theme.text }]}>Deskripsi</Text>
-          <TextInput
-            style={[
-              styles.notesInput,
-              {
-                backgroundColor: theme.cardSecondary,
-                borderColor: isDark ? "#4A4640" : "#000000",
-                color: theme.text,
-              },
-            ]}
-            placeholder="Tulis deskripsi..."
-            placeholderTextColor={theme.textSecondary}
-            value={description}
-            onChangeText={(txt) => {
-              isDescManualRef.current = txt.trim().length > 0;
-              setDescription(txt);
-            }}
-            multiline
-            numberOfLines={3}
-          />
-        </View>
-
-        {/* Collection Selector */}
-        <View style={styles.inputGroup}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.label, { color: theme.text }]}>Pilih Folder</Text>
-            <TouchableOpacity onPress={onRequestCreateCollection}>
-              <Text style={styles.newColText}>+ Folder Baru</Text>
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-            {collections.map((col) => {
-              const isSelected = col.id === selectedColId;
-              return (
-                <TouchableOpacity
-                  key={col.id}
-                  style={[
-                    styles.colChip,
-                    {
-                      backgroundColor: isSelected ? col.color : theme.cardSecondary,
-                      borderColor: isSelected ? "#000000" : isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                  onPress={() => setSelectedColId(col.id)}
-                >
-                  <AppIcon name={col.icon} size={15} color="#191919" />
-                  <Text
-                    style={[
-                      styles.colChipText,
-                      { color: isSelected ? "#000000" : theme.text },
-                    ]}
-                  >
-                    {col.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Tags input */}
-        <View style={styles.inputGroup}>
-          <Text style={[styles.label, { color: theme.text }]}>Tag</Text>
-          <View
-            style={[
-              styles.inputRow,
-              {
-                backgroundColor: theme.cardSecondary,
-                borderColor: isDark ? "#4A4640" : "#000000",
-              },
-            ]}
-          >
-            <TextInput
-              style={[styles.inputField, { color: theme.text }]}
-              placeholder="Tambah tag..."
-              placeholderTextColor={theme.textSecondary}
-              value={tagInput}
-              onChangeText={setTagInput}
-              onSubmitEditing={handleAddTag}
-              returnKeyType="done"
-            />
-            {tagInput.trim().length > 0 && (
-              <TouchableOpacity style={styles.addTagBtn} onPress={handleAddTag}>
-                <Plus size={16} color="#FFFFFF" strokeWidth={3} />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {tags.length > 0 && (
+          {/* Auto-suggested or user-added tags stay immediately visible & removable */}
+          {tags.length > 0 && !showTagsDrawer && (
             <View style={styles.tagsWrapper}>
               {tags.map((t) => (
-                <TagBadge
-                  key={t}
-                  name={t}
-                  onRemove={() => handleRemoveTag(t)}
-                />
+                <TagBadge key={t} name={t} onRemove={() => handleRemoveTag(t)} />
               ))}
             </View>
           )}
-        </View>
 
-        {/* Notes input */}
-        <View style={styles.inputGroup}>
-          <Text style={[styles.label, { color: theme.text }]}>Catatan</Text>
-          <TextInput
-            style={[
-              styles.notesInput,
-              {
-                backgroundColor: theme.cardSecondary,
-                borderColor: isDark ? "#4A4640" : "#000000",
-                color: theme.text,
-              },
-            ]}
-            placeholder="Tulis catatan..."
-            placeholderTextColor={theme.textSecondary}
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-            numberOfLines={3}
-          />
-        </View>
-
-        {/* Deadline & Reminder Section */}
-        <View style={styles.inputGroup}>
-          <Text style={[styles.label, { color: theme.text }]}>Pengingat Tenggat</Text>
-          {deadline ? (
+          {/* Tag Drawer */}
+          {showTagsDrawer && (
             <View
               style={[
-                styles.activeDeadlineContainer,
+                styles.drawerCard,
                 {
-                  backgroundColor: theme.cardSecondary,
-                  borderColor: isDark ? "#4A4640" : "#000000",
+                  backgroundColor: theme.surface,
+                  borderColor: borderCol,
                 },
               ]}
             >
-              <View style={styles.activeDeadlineHeader}>
-                <View style={styles.activeDeadlineRow}>
-                  <Calendar size={16} color={theme.text} strokeWidth={2.4} />
-                  <Text style={[styles.activeDeadlineDate, { color: theme.text }]}>
+              <View
+                style={[
+                  styles.inputRow,
+                  {
+                    backgroundColor: theme.cardSecondary,
+                    borderColor: borderCol,
+                  },
+                ]}
+              >
+                <TextInput
+                  style={[styles.inputField, { color: theme.text }]}
+                  placeholder="Ketik tag lalu Enter..."
+                  placeholderTextColor={theme.textSecondary}
+                  value={tagInput}
+                  onChangeText={setTagInput}
+                  onSubmitEditing={handleAddTag}
+                  returnKeyType="done"
+                />
+                {tagInput.trim().length > 0 && (
+                  <TouchableOpacity style={styles.addTagBtn} onPress={handleAddTag}>
+                    <Plus size={16} color="#FFFFFF" strokeWidth={3} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {tags.length > 0 && (
+                <View style={styles.tagsWrapper}>
+                  {tags.map((t) => (
+                    <TagBadge
+                      key={t}
+                      name={t}
+                      onRemove={() => handleRemoveTag(t)}
+                    />
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* Notes & Summary Drawer */}
+          {showNotesDrawer && (
+            <View
+              style={[
+                styles.drawerCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: borderCol,
+                },
+              ]}
+            >
+              <Text style={[styles.subFieldLabel, { color: theme.text }]}>
+                Catatan pribadi
+              </Text>
+              <TextInput
+                style={[
+                  styles.notesInput,
+                  {
+                    backgroundColor: theme.cardSecondary,
+                    borderColor: borderCol,
+                    color: theme.text,
+                  },
+                ]}
+                placeholder="Kenapa link ini disimpan? (mis. ide hadiah, referensi bab 2)"
+                placeholderTextColor={theme.textSecondary}
+                value={notes}
+                onChangeText={setNotes}
+                multiline
+                numberOfLines={2}
+              />
+
+              <Text
+                style={[styles.subFieldLabel, { color: theme.text, marginTop: 10 }]}
+              >
+                Ringkasan halaman
+              </Text>
+              <TextInput
+                style={[
+                  styles.notesInput,
+                  {
+                    backgroundColor: theme.cardSecondary,
+                    borderColor: borderCol,
+                    color: theme.text,
+                  },
+                ]}
+                placeholder="Ringkasan atau kutipan isi tautan..."
+                placeholderTextColor={theme.textSecondary}
+                value={description}
+                onChangeText={(txt) => {
+                  isDescManualRef.current = txt.trim().length > 0;
+                  setDescription(txt);
+                }}
+                multiline
+                numberOfLines={2}
+              />
+            </View>
+          )}
+
+          {/* Quick Inline Reminder Presets (when no deadline yet) */}
+          {showReminderDrawer && !deadline && (
+            <View
+              style={[
+                styles.drawerCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: borderCol,
+                },
+              ]}
+            >
+              <Text style={[styles.subFieldLabel, { color: theme.textMuted }]}>
+                Kapan mau diingatkan?
+              </Text>
+              <View style={styles.quickPresetsRow}>
+                {quickReminderPresets.map((preset) => (
+                  <TouchableOpacity
+                    key={preset.id}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setDeadline(preset.timestamp);
+                      setReminderTiming(preset.id === "tomorrow" ? "h0" : "h1");
+                    }}
+                    style={[
+                      styles.quickPresetChip,
+                      {
+                        backgroundColor: theme.cardSecondary,
+                        borderColor: borderCol,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.quickPresetText, { color: theme.text }]}>
+                      {preset.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setShowDeadlineModal(true);
+                  }}
+                  style={[
+                    styles.quickPresetChip,
+                    {
+                      backgroundColor: "#F7CB54",
+                      borderColor: "#000000",
+                    },
+                  ]}
+                >
+                  <Calendar size={13} color="#000000" strokeWidth={2.4} />
+                  <Text style={[styles.quickPresetText, { color: "#000000" }]}>
+                    Pilih tanggal...
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* Active Reminder Ticket Card */}
+          {deadline && activeDeadlineStatus && (
+            <View
+              style={[
+                styles.reminderTicket,
+                {
+                  backgroundColor: isDark ? "#2A2418" : "#FFF8DF",
+                  borderColor: borderCol,
+                },
+              ]}
+            >
+              <View style={styles.ticketHeader}>
+                <View style={styles.ticketDateGroup}>
+                  <View style={styles.ticketCountdownPill}>
+                    <Text style={styles.ticketCountdownText}>
+                      {activeDeadlineStatus.badgeLabel}
+                    </Text>
+                  </View>
+                  <Text style={[styles.ticketDateText, { color: theme.text }]}>
                     {formatDeadlineDate(deadline, { withDay: true })}
                   </Text>
                 </View>
+
                 <TouchableOpacity
                   style={[
                     styles.removeDeadlineBtn,
                     {
                       backgroundColor: theme.surface,
-                      borderColor: isDark ? "#4A4640" : "#000000",
+                      borderColor: borderCol,
                     },
                   ]}
                   onPress={() => {
                     Haptics.selectionAsync();
                     setDeadline(null);
                   }}
-                  accessibilityLabel="Hapus tenggat waktu"
+                  accessibilityLabel="Hapus pengingat"
                 >
-                  <X size={14} color={theme.textSecondary} strokeWidth={2.4} />
+                  <X size={13} color={theme.textSecondary} strokeWidth={2.5} />
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.activeDeadlineFooter}>
-                <TouchableOpacity
-                  style={[
-                    styles.timingPresetBadge,
-                    {
-                      backgroundColor: "#F7CB54",
-                      borderColor: isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setShowDeadlineModal(true);
-                  }}
-                >
-                  <Clock size={12} color="#000000" strokeWidth={2.5} />
-                  <Text style={styles.timingPresetBadgeText}>
-                    {reminderTiming === "h3"
-                      ? "Notifikasi H-3 (09:00)"
-                      : reminderTiming === "h1"
-                      ? "Notifikasi H-1 (09:00)"
-                      : "Notifikasi Hari H (08:00)"}
-                  </Text>
-                </TouchableOpacity>
+              <View
+                style={[
+                  styles.ticketPerforation,
+                  { borderColor: isDark ? "#4A4640" : "#D5CCB8" },
+                ]}
+              />
+
+              <View style={styles.ticketFooter}>
+                <View style={styles.ticketTimingRow}>
+                  {REMINDER_TIMING_OPTIONS.map((opt) => {
+                    const active = reminderTiming === opt.id;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          setReminderTiming(opt.id);
+                        }}
+                        style={[
+                          styles.ticketTimingChip,
+                          {
+                            backgroundColor: active
+                              ? "#F7CB54"
+                              : theme.surface,
+                            borderColor: active ? "#000000" : borderCol,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.ticketTimingText,
+                            { color: active ? "#000000" : theme.text },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
 
                 <TouchableOpacity
-                  style={[
-                    styles.changeDateBtn,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: isDark ? "#4A4640" : "#000000",
-                    },
-                  ]}
                   onPress={() => {
                     Haptics.selectionAsync();
                     setShowDeadlineModal(true);
                   }}
+                  style={styles.ticketCalendarLink}
                 >
-                  <Text style={[styles.changeDateBtnText, { color: theme.text }]}>Ubah</Text>
+                  <Calendar size={12} color={theme.textMuted} strokeWidth={2.3} />
+                  <Text style={[styles.ticketCalendarText, { color: theme.textMuted }]}>
+                    Ubah tanggal
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
-          ) : (
-            <TouchableOpacity
-              style={[
-                styles.setDeadlineTrigger,
-                {
-                  backgroundColor: theme.cardSecondary,
-                  borderColor: isDark ? "#4A4640" : "#000000",
-                },
-              ]}
-              onPress={() => {
-                Haptics.selectionAsync();
-                setShowDeadlineModal(true);
-              }}
-              activeOpacity={0.8}
-            >
-              <Calendar size={16} color={theme.text} strokeWidth={2.2} />
-              <Text style={[styles.setDeadlineTriggerText, { color: theme.text }]}>
-                + Pasang Pengingat Tenggat
-              </Text>
-            </TouchableOpacity>
           )}
         </View>
 
@@ -923,7 +1156,7 @@ export function SaveLinkSheet({
                   { color: isDark ? "#F4C430" : "#5C3D00" },
                 ]}
               >
-                Simpan tautan duplikat?
+                Simpan salinan baru?
               </Text>
             </View>
             <Text
@@ -932,9 +1165,8 @@ export function SaveLinkSheet({
                 { color: isDark ? "#E5DEC9" : "#2D2200" },
               ]}
             >
-              Tautan ini sudah ada di koleksi &ldquo;{duplicateCollectionName}&rdquo; dengan
-              judul &ldquo;{duplicateItem.title}&rdquo;. Yakin ingin tetap menyimpan salinan
-              baru?
+              Link ini sudah tersimpan di koleksi &ldquo;{duplicateCollectionName}
+              &rdquo;. Tetap buat salinan terpisah?
             </Text>
             <View style={styles.duplicateConfirmActions}>
               <NeoButton
@@ -963,13 +1195,13 @@ export function SaveLinkSheet({
             style={styles.submitBtn}
           >
             {url.trim()
-              ? `Simpan ke "${selectedCol?.name || "Koleksi"}"`
+              ? `Simpan ke "${selectedCol?.name || "Utama"}"`
               : "Simpan Tautan"}
           </NeoButton>
         )}
       </ScrollView>
 
-      {/* Deadline Picker Modal */}
+      {/* Full Calendar Modal (when "Pilih tanggal..." or "Ubah tanggal" is tapped) */}
       <DeadlinePickerSheet
         visible={showDeadlineModal}
         initialDeadline={deadline}
@@ -992,11 +1224,16 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 8,
   },
-  inputGroup: {
-    marginBottom: 16,
+  sectionBlock: {
+    marginBottom: 14,
   },
   label: {
     fontSize: 13,
+    fontWeight: "800",
+    marginBottom: 6,
+  },
+  subFieldLabel: {
+    fontSize: 12,
     fontWeight: "800",
     marginBottom: 6,
   },
@@ -1005,6 +1242,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 6,
+  },
+  platformInlineBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  platformInlineText: {
+    fontSize: 11.5,
+    fontWeight: "800",
   },
   newColText: {
     fontSize: 13,
@@ -1017,6 +1263,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 2,
     paddingHorizontal: 12,
+    gap: 6,
   },
   inputField: {
     flex: 1,
@@ -1024,18 +1271,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
   },
+  clearUrlBtn: {
+    padding: 4,
+  },
   pasteBtn: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
     borderRadius: 8,
     borderWidth: 1.5,
     gap: 4,
   },
   pasteText: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "800",
+  },
+  singleInput: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 2,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
   },
   previewCard: {
     flexDirection: "row",
@@ -1044,11 +1302,11 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 10,
     marginBottom: 14,
-    alignItems: "center",
+    alignItems: "flex-start",
   },
   previewThumb: {
-    width: 84,
-    height: 84,
+    width: 78,
+    height: 78,
     borderRadius: 8,
     borderWidth: 2,
     borderColor: "#000000",
@@ -1056,6 +1314,7 @@ const styles = StyleSheet.create({
   previewBody: {
     flex: 1,
     gap: 4,
+    minWidth: 0,
   },
   previewTopRow: {
     flexDirection: "row",
@@ -1063,17 +1322,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 6,
   },
-  previewBadge: {
-    backgroundColor: "#111111",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  previewBadgeText: {
-    fontSize: 9,
-    fontWeight: "900",
-    color: "#FFFFFF",
-    textTransform: "uppercase",
+  previewMicroLabel: {
+    fontSize: 11,
+    fontWeight: "700",
   },
   refreshMetaBtn: {
     flexDirection: "row",
@@ -1088,14 +1339,15 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "800",
   },
-  previewTitle: {
-    fontSize: 13,
+  inlinePreviewTitleInput: {
+    fontSize: 14,
     fontWeight: "800",
-    lineHeight: 17,
-  },
-  previewDesc: {
-    fontSize: 11,
-    lineHeight: 15,
+    lineHeight: 19,
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+    minHeight: 44,
+    textAlignVertical: "top",
+    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
   },
   noticeBox: {
     borderWidth: 1.5,
@@ -1105,75 +1357,80 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   noticeText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "600",
     lineHeight: 16,
   },
-  singleInput: {
-    height: 44,
-    borderRadius: 12,
+  detectedBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     borderWidth: 2,
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 11,
+    marginBottom: 12,
+    gap: 8,
+  },
+  detectedLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  detectedTitleText: {
+    fontSize: 12,
+    fontWeight: "700",
+    flexShrink: 1,
+  },
+  detectedDateBold: {
+    fontWeight: "900",
+  },
+  detectedActionBadge: {
+    borderWidth: 1.5,
+    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  detectedActionText: {
+    fontSize: 11,
+    fontWeight: "900",
+    color: "#000000",
+  },
+  actionPillsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  actionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 2,
+    borderRadius: 999,
     paddingHorizontal: 12,
-    fontSize: 14,
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+    paddingVertical: 7,
+  },
+  actionPillText: {
+    fontSize: 12.5,
+    fontWeight: "800",
+  },
+  drawerCard: {
+    marginTop: 10,
+    borderWidth: 2,
+    borderRadius: 12,
+    padding: 12,
   },
   notesInput: {
-    minHeight: 76,
-    borderRadius: 12,
-    borderWidth: 2,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 10,
-    fontSize: 14,
+    minHeight: 64,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    paddingHorizontal: 11,
+    paddingTop: 9,
+    paddingBottom: 9,
+    fontSize: 13.5,
     textAlignVertical: "top",
     ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
-  },
-  inputWithPinRow: {
-    flexDirection: "row",
-    gap: 8,
-    alignItems: "center",
-    paddingRight: 2,
-  },
-  titleInputFlex: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 2,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
-  },
-  pinToggleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-    marginRight: 4,
-  },
-  chipScroll: {
-    flexDirection: "row",
-    paddingVertical: 4,
-  },
-  colChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    marginRight: 8,
-    borderWidth: 2,
-    gap: 6,
-  },
-  colChipText: {
-    fontSize: 13,
-    fontWeight: "700",
   },
   addTagBtn: {
     backgroundColor: "#000000",
@@ -1187,99 +1444,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 6,
-    marginTop: 8,
+    marginTop: 10,
   },
-  tagBadge: {
+  quickPresetsRow: {
     flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    gap: 4,
-  },
-  tagBadgeText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  submitBtn: {
-    marginTop: 12,
-    marginBottom: 36,
-  },
-  detectedBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 2,
-    borderRadius: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 16,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  detectedLeft: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexWrap: "wrap",
     gap: 8,
-    flex: 1,
-    marginRight: 8,
   },
-  detectedTextWrap: {
-    flex: 1,
-  },
-  detectedTitleText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  detectedDateBold: {
-    fontWeight: "900",
-  },
-  detectedSubText: {
-    fontSize: 11,
-    fontWeight: "500",
-    marginTop: 1,
-  },
-  detectedActionBadge: {
-    borderWidth: 1.5,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  detectedActionText: {
-    fontSize: 11,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  setDeadlineTrigger: {
+  quickPresetChip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    borderWidth: 2,
+    gap: 5,
+    borderWidth: 1.5,
     borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
-  setDeadlineTriggerText: {
-    fontSize: 13,
-    fontWeight: "700",
+  quickPresetText: {
+    fontSize: 12.5,
+    fontWeight: "800",
   },
-  activeDeadlineContainer: {
+  reminderTicket: {
+    marginTop: 10,
     borderWidth: 2,
-    borderRadius: 8,
+    borderRadius: 12,
     padding: 12,
     shadowColor: "#000000",
     shadowOffset: { width: 2, height: 2 },
@@ -1287,20 +1475,35 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 2,
   },
-  activeDeadlineHeader: {
+  ticketHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    gap: 8,
   },
-  activeDeadlineRow: {
+  ticketDateGroup: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    flex: 1,
   },
-  activeDeadlineDate: {
-    fontSize: 14,
+  ticketCountdownPill: {
+    backgroundColor: "#F7CB54",
+    borderWidth: 1.5,
+    borderColor: "#000000",
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  ticketCountdownText: {
+    fontSize: 11,
+    fontWeight: "900",
+    color: "#000000",
+  },
+  ticketDateText: {
+    fontSize: 13,
     fontWeight: "800",
+    flexShrink: 1,
   },
   removeDeadlineBtn: {
     width: 26,
@@ -1310,100 +1513,90 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  activeDeadlineFooter: {
+  ticketPerforation: {
+    borderTopWidth: 1.5,
+    borderStyle: "dashed",
+    marginVertical: 10,
+  },
+  ticketFooter: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 8,
+    flexWrap: "wrap",
   },
-  timingPresetBadge: {
+  ticketTimingRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  ticketTimingChip: {
     borderWidth: 1.5,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    shadowColor: "#000000",
-    shadowOffset: { width: 1, height: 1 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 1,
   },
-  timingPresetBadgeText: {
+  ticketTimingText: {
     fontSize: 11,
     fontWeight: "800",
-    color: "#000000",
   },
-  changeDateBtn: {
-    borderWidth: 1.5,
-    borderRadius: 6,
-    paddingHorizontal: 10,
+  ticketCalendarLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     paddingVertical: 4,
   },
-  changeDateBtnText: {
-    fontSize: 12,
+  ticketCalendarText: {
+    fontSize: 11.5,
     fontWeight: "700",
   },
   duplicateBanner: {
     borderWidth: 2,
     borderRadius: 10,
-    padding: 12,
+    padding: 10,
     marginBottom: 14,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
   },
   duplicateHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 4,
+    gap: 7,
+    marginBottom: 6,
   },
   duplicateTitle: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: "800",
-  },
-  duplicateBody: {
-    fontSize: 12,
-    fontWeight: "600",
-    lineHeight: 17,
-    marginBottom: 10,
+    flex: 1,
   },
   duplicateFooter: {
     flexDirection: "row",
-    justifyContent: "flex-start",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  duplicateBody: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    flex: 1,
   },
   duplicateViewBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
     borderWidth: 1.5,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 1,
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
   },
   duplicateViewBtnText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "800",
   },
   duplicateConfirmCard: {
     borderWidth: 2,
     borderRadius: 12,
     padding: 14,
-    marginTop: 8,
-    marginBottom: 6,
-    shadowColor: "#000000",
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 3,
+    marginTop: 4,
+    marginBottom: 24,
   },
   duplicateConfirmTitle: {
     fontSize: 14,
@@ -1413,7 +1606,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     lineHeight: 18,
-    marginTop: 2,
+    marginTop: 4,
     marginBottom: 12,
   },
   duplicateConfirmActions: {
@@ -1422,5 +1615,9 @@ const styles = StyleSheet.create({
   },
   duplicateConfirmBtn: {
     flex: 1,
+  },
+  submitBtn: {
+    marginTop: 8,
+    marginBottom: 32,
   },
 });
