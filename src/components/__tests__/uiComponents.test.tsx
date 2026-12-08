@@ -68,6 +68,7 @@ function createHostComponent(tagName: string) {
         : (props.style as Record<string, unknown>);
       if (flat.top !== undefined) domProps["data-top"] = String(flat.top);
       if (flat.bottom !== undefined) domProps["data-bottom"] = String(flat.bottom);
+      if (flat.right !== undefined) domProps["data-right"] = String(flat.right);
     }
     return React.createElement(tagName, domProps, resolvedChildren);
   };
@@ -138,6 +139,11 @@ before(() => {
         scheduleNotificationAsync: async () => null,
         cancelScheduledNotificationAsync: async () => {},
         getAllScheduledNotificationsAsync: async () => [],
+      };
+    }
+    if (request === "expo-router") {
+      return {
+        useIsFocused: () => true,
       };
     }
     if (request === "expo-file-system/legacy") {
@@ -351,7 +357,7 @@ describe("UI Components SSR rendering", () => {
     assert.match(tagHtml, /aria-label="Hapus tag resep"/);
   });
 
-  it("NeoToast renders at top safe-area offset away from the bottom-right FAB", () => {
+  it("NeoToast docks beside FAB when active and lifts above batch bar without covering top header", () => {
     const reactObj = React as unknown as {
       useSyncExternalStore: (
         sub: () => () => void,
@@ -370,11 +376,29 @@ describe("UI Components SSR rendering", () => {
     });
 
     try {
-      const toastHtml = renderToStaticMarkup(React.createElement(NeoToastComp));
-      assert.match(toastHtml, /Tersimpan ke Utama/);
-      assert.match(toastHtml, /Lihat/);
-      assert.match(toastHtml, /data-top="28"/);
-      assert.equal(toastHtml.includes("data-bottom="), false);
+      // 1. Default screen without FAB/batchBar -> centered bottom
+      const defaultHtml = renderToStaticMarkup(React.createElement(NeoToastComp));
+      assert.match(defaultHtml, /Tersimpan ke Utama/);
+      assert.match(defaultHtml, /Lihat/);
+      assert.match(defaultHtml, /data-bottom="28"/);
+      assert.match(defaultHtml, /data-right="16"/);
+
+      // 2. Active '+' FAB -> docks left of FAB on the same bottom baseline
+      const unregisterFab = useToastStoreRef.getState().registerBottomDock("fab");
+      const fabHtml = renderToStaticMarkup(React.createElement(NeoToastComp));
+      assert.match(fabHtml, /data-bottom="24"/);
+      assert.match(fabHtml, /data-right="92"/);
+
+      // 3. Active multi-select batch bar -> lifts above the batch bar
+      const unregisterBatch = useToastStoreRef
+        .getState()
+        .registerBottomDock("batchBar");
+      const batchHtml = renderToStaticMarkup(React.createElement(NeoToastComp));
+      assert.match(batchHtml, /data-bottom="130"/);
+      assert.match(batchHtml, /data-right="16"/);
+
+      unregisterBatch();
+      unregisterFab();
     } finally {
       reactObj.useSyncExternalStore = origUseSyncExternalStore;
       useToastStoreRef.getState().hideToast();

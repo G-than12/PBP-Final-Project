@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -7,10 +7,12 @@ import {
   Animated,
   Pressable,
 } from "react-native";
+import { useIsFocused } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Plus, Calendar } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_SM } from "../../constants/theme";
+import { useToastStore } from "../../store/useToastStore";
 
 interface HomeSpeedDialFabProps {
   isDark: boolean;
@@ -27,9 +29,15 @@ export function HomeSpeedDialFab({
 }: HomeSpeedDialFabProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const fabBottom = Math.max(insets.bottom, 16) + 8;
   const dialBottom = fabBottom + 70;
   const [speedDialOpen, setSpeedDialOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) return;
+    return useToastStore.getState().registerBottomDock("fab");
+  }, [isFocused]);
   const fabRotateAnim = useRef(new Animated.Value(0)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
   const bubble1Anim = useRef(new Animated.Value(0)).current;

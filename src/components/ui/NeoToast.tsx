@@ -47,6 +47,10 @@ function ToneIcon({ tone }: { tone: NeoToastTone }) {
 
 export function NeoToast() {
   const toast = useToastStore((state) => state.toast);
+  const activeFabCount = useToastStore((state) => state.activeFabCount);
+  const activeBatchBarCount = useToastStore(
+    (state) => state.activeBatchBarCount
+  );
   const hideToast = useToastStore((state) => state.hideToast);
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
@@ -93,7 +97,17 @@ export function NeoToast() {
 
   const tone: NeoToastTone = activeToast.tone || "success";
   const borderColor = isDark ? "#4A4640" : "#000000";
-  const topOffset = Math.max(insets.top, 10) + 8;
+
+  const hasBatchBar = activeBatchBarCount > 0;
+  const dockedBesideFab = !hasBatchBar && activeFabCount > 0;
+
+  // On Home / Collection screens, align cleanly beside the bottom-right '+' FAB
+  // (FAB: right 20, width 58, bottom: max(insets.bottom, 16) + 8) so they never overlap.
+  const bottomOffset = hasBatchBar
+    ? Math.max(insets.bottom, 14) + 114
+    : dockedBesideFab
+    ? Math.max(insets.bottom, 16) + 8
+    : Math.max(insets.bottom, 14) + 12;
 
   const handleActionPress = () => {
     const action = activeToast.onAction;
@@ -106,7 +120,11 @@ export function NeoToast() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.host, { top: topOffset }]}
+      style={[
+        styles.host,
+        dockedBesideFab && styles.hostDockedBesideFab,
+        { bottom: bottomOffset },
+      ]}
     >
       <Animated.View
         pointerEvents={toast ? "auto" : "none"}
@@ -114,6 +132,7 @@ export function NeoToast() {
         accessibilityLiveRegion="polite"
         style={[
           styles.toastCard,
+          dockedBesideFab && styles.toastCardCompact,
           {
             backgroundColor: theme.surface,
             borderColor,
@@ -123,11 +142,11 @@ export function NeoToast() {
                 translateY: Animated.add(
                   progress.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [-34, 0],
+                    outputRange: [34, 0],
                   }),
                   bumpAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0, 6],
+                    outputRange: [0, 8],
                   })
                 ),
               },
@@ -144,6 +163,7 @@ export function NeoToast() {
         <View
           style={[
             styles.iconBadge,
+            dockedBesideFab && styles.iconBadgeCompact,
             { backgroundColor: getToneAccent(tone), borderColor },
           ]}
         >
@@ -151,7 +171,11 @@ export function NeoToast() {
         </View>
 
         <Text
-          style={[styles.messageText, { color: theme.text }]}
+          style={[
+            styles.messageText,
+            dockedBesideFab && styles.messageTextCompact,
+            { color: theme.text },
+          ]}
           numberOfLines={2}
         >
           {activeToast.message}
@@ -161,7 +185,11 @@ export function NeoToast() {
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handleActionPress}
-            style={[styles.actionBtn, { borderColor }]}
+            style={[
+              styles.actionBtn,
+              dockedBesideFab && styles.actionBtnCompact,
+              { borderColor },
+            ]}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             accessibilityRole="button"
             accessibilityLabel={activeToast.actionLabel}
@@ -195,6 +223,11 @@ const styles = StyleSheet.create({
     zIndex: 999,
     alignItems: "center",
   },
+  hostDockedBesideFab: {
+    left: 16,
+    right: 92,
+    alignItems: "flex-start",
+  },
   toastCard: {
     width: "100%",
     maxWidth: 460,
@@ -211,6 +244,14 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 10,
   },
+  toastCardCompact: {
+    maxWidth: 432,
+    minHeight: 58,
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
   iconBadge: {
     width: 30,
     height: 30,
@@ -219,11 +260,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
+  iconBadgeCompact: {
+    width: 28,
+    height: 28,
+  },
   messageText: {
     flex: 1,
     fontSize: 13,
     fontWeight: "800",
     lineHeight: 17,
+  },
+  messageTextCompact: {
+    fontSize: 12.5,
+    lineHeight: 16,
   },
   actionBtn: {
     backgroundColor: "#F7CB54",
@@ -231,6 +280,10 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  actionBtnCompact: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
   },
   actionText: {
     fontSize: 12,

@@ -1,8 +1,10 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+import { useIsFocused } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { X, FolderInput, Tag, CheckCheck, Trash2 } from "lucide-react-native";
 import type { ThemePalette } from "../../constants/theme";
+import { useToastStore } from "../../store/useToastStore";
 
 interface CollectionBatchActionBarProps {
   visible: boolean;
@@ -35,7 +37,13 @@ export function CollectionBatchActionBar({
   onMarkReviewed,
   onOpenDelete,
 }: CollectionBatchActionBarProps) {
+  const isFocused = useIsFocused();
   const disabled = selectedCount === 0;
+
+  useEffect(() => {
+    if (!isFocused || !visible) return;
+    return useToastStore.getState().registerBottomDock("batchBar");
+  }, [isFocused, visible]);
 
   return (
     <Animated.View
