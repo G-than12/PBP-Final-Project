@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useLayoutEffect } from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Image,
   PanResponder,
   Easing,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -70,36 +71,89 @@ export function OnboardingFocusStep({
   onSelectStep,
 }: OnboardingFocusStepProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const useNative = Platform.OS !== "web";
+  const { width: windowWidth } = useWindowDimensions();
+  const offscreenX = Math.max(420, Math.round(windowWidth * 1.15));
+
   const [focusCard, setFocusCard] = useState(0);
-  const focusAnim = useRef(new Animated.Value(1)).current;
   const focusPanX = useRef(new Animated.Value(0)).current;
+  const backRevealAnim = useRef(new Animated.Value(1)).current;
+  const doneAnim = useRef(new Animated.Value(0)).current;
   const isFocusAnimatingRef = useRef(false);
+  const didDragRef = useRef(false);
+  const transitionDirRef = useRef<"init" | "next" | "prev">("init");
   const focusCardRef = useRef(0);
+  const offscreenXRef = useRef(offscreenX);
   focusCardRef.current = focusCard;
+  offscreenXRef.current = offscreenX;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    focusPanX.stopAnimation();
+    backRevealAnim.stopAnimation();
     focusPanX.setValue(0);
-    focusAnim.setValue(0);
-    Animated.spring(focusAnim, {
-      toValue: 1,
-      tension: 92,
-      friction: 9,
-      useNativeDriver: Platform.OS !== "web",
-    }).start();
-  }, [focusCard, focusAnim, focusPanX]);
+    isFocusAnimatingRef.current = false;
+    didDragRef.current = false;
 
-  const advanceFocusCard = (direction: -1 | 1 = -1) => {
-    if (isFocusAnimatingRef.current) return;
+    if (focusCard >= FOCUS_ITEMS.length) {
+      doneAnim.setValue(0);
+      Animated.spring(doneAnim, {
+        toValue: 1,
+        tension: 82,
+        friction: 9,
+        useNativeDriver: useNative,
+      }).start();
+      return;
+    }
+
+    if (transitionDirRef.current === "next" || transitionDirRef.current === "prev") {
+      backRevealAnim.setValue(0);
+      Animated.timing(backRevealAnim, {
+        toValue: 1,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+    } else {
+      backRevealAnim.setValue(1);
+    }
+    transitionDirRef.current = "init";
+  }, [focusCard, focusPanX, backRevealAnim, doneAnim, useNative]);
+
+  const advanceFocusCard = (direction: -1 | 1 = -1, fromSwipe = false) => {
+    if (isFocusAnimatingRef.current || focusCardRef.current >= FOCUS_ITEMS.length) return;
     isFocusAnimatingRef.current = true;
     Haptics.selectionAsync();
     Animated.timing(focusPanX, {
-      toValue: direction * 400,
-      duration: 185,
+      toValue: direction * offscreenXRef.current,
+      duration: fromSwipe ? 165 : 210,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
-    }).start(() => {
+      useNativeDriver: useNative,
+    }).start(({ finished }) => {
+      if (!finished) {
+        isFocusAnimatingRef.current = false;
+        return;
+      }
+      transitionDirRef.current = "next";
       setFocusCard((c) => c + 1);
-      isFocusAnimatingRef.current = false;
+    });
+  };
+
+  const retreatFocusCard = (fromSwipe = false) => {
+    if (isFocusAnimatingRef.current || focusCardRef.current <= 0) return;
+    isFocusAnimatingRef.current = true;
+    Haptics.selectionAsync();
+    Animated.timing(focusPanX, {
+      toValue: offscreenXRef.current,
+      duration: fromSwipe ? 165 : 210,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: useNative,
+    }).start(({ finished }) => {
+      if (!finished) {
+        isFocusAnimatingRef.current = false;
+        return;
+      }
+      transitionDirRef.current = "prev";
+      setFocusCard((c) => Math.max(0, c - 1));
     });
   };
 
@@ -107,9 +161,16 @@ export function OnboardingFocusStep({
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) =>
         !isFocusAnimatingRef.current &&
-        Math.abs(gesture.dx) > 8 &&
+        Math.abs(gesture.dx) > 6 &&
         Math.abs(gesture.dx) > Math.abs(gesture.dy),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        didDragRef.current = false;
+      },
       onPanResponderMove: (_, gesture) => {
+        if (Math.abs(gesture.dx) > 5) {
+          didDragRef.current = true;
+        }
         if (focusCardRef.current === 0 && gesture.dx > 0) {
           focusPanX.setValue(gesture.dx * 0.22);
           return;
@@ -117,55 +178,60 @@ export function OnboardingFocusStep({
         focusPanX.setValue(gesture.dx);
       },
       onPanResponderRelease: (_, gesture) => {
-        if (gesture.dx < -80 || gesture.vx < -0.5) {
-          advanceFocusCard(-1);
+        if (gesture.dx < -78 || gesture.vx < -0.5) {
+          advanceFocusCard(-1, true);
         } else if (
           focusCardRef.current > 0 &&
-          (gesture.dx > 80 || gesture.vx > 0.5)
+          (gesture.dx > 78 || gesture.vx > 0.5)
         ) {
-          isFocusAnimatingRef.current = true;
-          Haptics.selectionAsync();
-          Animated.timing(focusPanX, {
-            toValue: 400,
-            duration: 170,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: Platform.OS !== "web",
-          }).start(() => {
-            setFocusCard((c) => Math.max(0, c - 1));
-            isFocusAnimatingRef.current = false;
-          });
+          retreatFocusCard(true);
         } else {
           Animated.spring(focusPanX, {
             toValue: 0,
-            tension: 110,
-            friction: 8,
-            useNativeDriver: Platform.OS !== "web",
-          }).start();
+            tension: 120,
+            friction: 14,
+            overshootClamping: true,
+            useNativeDriver: useNative,
+          }).start(() => {
+            didDragRef.current = false;
+          });
         }
       },
       onPanResponderTerminate: () => {
         Animated.spring(focusPanX, {
           toValue: 0,
-          tension: 110,
-          friction: 8,
-          useNativeDriver: Platform.OS !== "web",
-        }).start();
+          tension: 120,
+          friction: 14,
+          overshootClamping: true,
+          useNativeDriver: useNative,
+        }).start(() => {
+          didDragRef.current = false;
+        });
       },
     })
   ).current;
 
-  const focusDragProgress = focusPanX.interpolate({
-    inputRange: [-200, 0, 200],
-    outputRange: [1, 0, 1],
+  const nextPeekProgress = focusPanX.interpolate({
+    inputRange: [-220, 0, 220],
+    outputRange: [1, 0, 0],
+    extrapolate: "clamp",
+  });
+
+  const prevPeekProgress = focusPanX.interpolate({
+    inputRange: [-220, 0, 220],
+    outputRange: [0, 0, 1],
     extrapolate: "clamp",
   });
 
   const isFocusDone = focusCard >= FOCUS_ITEMS.length;
   const item = !isFocusDone ? FOCUS_ITEMS[focusCard] : null;
+  const prevFocusItem =
+    !isFocusDone && focusCard > 0 ? FOCUS_ITEMS[focusCard - 1] : null;
   const nextFocusItem =
     !isFocusDone && focusCard < FOCUS_ITEMS.length - 1
       ? FOCUS_ITEMS[focusCard + 1]
       : null;
+  const hasPrev = Boolean(prevFocusItem);
 
   const renderFocusCardBody = (cardItem: (typeof FOCUS_ITEMS)[number]) => (
     <>
@@ -254,12 +320,21 @@ export function OnboardingFocusStep({
 
           <View style={styles.focusStageSection}>
             {isFocusDone ? (
-              <View
+              <Animated.View
                 style={[
                   styles.focusDoneCard,
                   {
                     backgroundColor: theme.card,
                     borderColor: isDark ? "#4A4640" : "#000000",
+                    opacity: doneAnim,
+                    transform: [
+                      {
+                        scale: doneAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.88, 1],
+                        }),
+                      },
+                    ],
                   },
                 ]}
               >
@@ -273,6 +348,7 @@ export function OnboardingFocusStep({
                   style={styles.focusReplayLink}
                   onPress={() => {
                     Haptics.selectionAsync();
+                    transitionDirRef.current = "init";
                     setFocusCard(0);
                   }}
                 >
@@ -281,7 +357,7 @@ export function OnboardingFocusStep({
                     Ulangi
                   </Text>
                 </TouchableOpacity>
-              </View>
+              </Animated.View>
             ) : (
               <>
                 <View style={styles.focusProgressRow}>
@@ -325,25 +401,29 @@ export function OnboardingFocusStep({
                       style={[
                         styles.focusStackedBack,
                         {
-                          opacity: focusDragProgress.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.88, 1],
-                          }),
+                          opacity: Animated.multiply(
+                            backRevealAnim,
+                            focusPanX.interpolate({
+                              inputRange: [-220, 0, 18],
+                              outputRange: hasPrev ? [1, 0.88, 0] : [1, 0.88, 0.88],
+                              extrapolate: "clamp",
+                            })
+                          ),
                           transform: [
                             {
-                              scale: focusDragProgress.interpolate({
+                              scale: nextPeekProgress.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [0.95, 0.99],
+                                outputRange: [0.95, 1],
                               }),
                             },
                             {
-                              translateY: focusDragProgress.interpolate({
+                              translateY: nextPeekProgress.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [10, 2],
+                                outputRange: [10, 0],
                               }),
                             },
                             {
-                              rotate: focusDragProgress.interpolate({
+                              rotate: nextPeekProgress.interpolate({
                                 inputRange: [0, 1],
                                 outputRange: ["2deg", "0deg"],
                               }),
@@ -366,41 +446,71 @@ export function OnboardingFocusStep({
                     </Animated.View>
                   )}
 
+                  {prevFocusItem && (
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[
+                        styles.focusStackedBack,
+                        {
+                          opacity: focusPanX.interpolate({
+                            inputRange: [0, 16, 220],
+                            outputRange: [0, 0.88, 1],
+                            extrapolate: "clamp",
+                          }),
+                          transform: [
+                            {
+                              scale: prevPeekProgress.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.95, 1],
+                              }),
+                            },
+                            {
+                              translateY: prevPeekProgress.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [10, 0],
+                              }),
+                            },
+                            {
+                              rotate: prevPeekProgress.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: ["-2deg", "0deg"],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.focusCard,
+                          {
+                            backgroundColor: theme.card,
+                            borderColor: isDark ? "#4A4640" : "#000000",
+                          },
+                        ]}
+                      >
+                        {renderFocusCardBody(prevFocusItem)}
+                      </View>
+                    </Animated.View>
+                  )}
+
                   {item && (
                     <Animated.View
                       {...focusPanResponder.panHandlers}
                       style={{
                         width: "100%",
                         zIndex: 2,
-                        opacity: Animated.multiply(
-                          focusAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.85, 1],
-                          }),
-                          focusPanX.interpolate({
-                            inputRange: [-360, 0, 360],
-                            outputRange: [0.45, 1, 0.45],
-                            extrapolate: "clamp",
-                          })
-                        ),
+                        opacity: focusPanX.interpolate({
+                          inputRange: [-380, 0, 380],
+                          outputRange: [0.4, 1, 0.4],
+                          extrapolate: "clamp",
+                        }),
                         transform: [
                           { translateX: focusPanX },
                           {
-                            translateY: focusAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [12, 0],
-                            }),
-                          },
-                          {
-                            scale: focusAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [0.96, 1],
-                            }),
-                          },
-                          {
                             rotate: focusPanX.interpolate({
                               inputRange: [-220, 0, 220],
-                              outputRange: ["-8deg", "-1deg", "8deg"],
+                              outputRange: ["-8deg", "0deg", "8deg"],
                               extrapolate: "clamp",
                             }),
                           },
@@ -416,7 +526,11 @@ export function OnboardingFocusStep({
                           },
                         ]}
                         activeOpacity={0.94}
-                        onPress={() => advanceFocusCard(-1)}
+                        onPress={() => {
+                          if (!didDragRef.current) {
+                            advanceFocusCard(-1, false);
+                          }
+                        }}
                       >
                         {renderFocusCardBody(item)}
                       </TouchableOpacity>
@@ -545,6 +659,9 @@ const styles = StyleSheet.create({
     height: 346,
     justifyContent: "center",
     alignItems: "center",
+    ...(Platform.OS === "web"
+      ? ({ userSelect: "none", touchAction: "pan-y" } as any)
+      : {}),
   },
   focusStackedBack: {
     position: "absolute",

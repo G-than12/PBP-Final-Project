@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, StyleSheet, Animated, Image } from "react-native";
-import { Check, Clock } from "lucide-react-native";
+import { Check } from "lucide-react-native";
 import {
   THEME_LIGHT,
   THEME_DARK,
@@ -231,10 +231,6 @@ export function OnboardingSlideArt({
                 style={styles.thumbCoverImage}
                 resizeMode="cover"
               />
-              <View style={styles.thumbTimeChip}>
-                <Clock size={11} color="#FFFFFF" strokeWidth={2.5} />
-                <Text style={styles.thumbTimeChipText}>15 mnt</Text>
-              </View>
             </View>
             <View style={styles.previewSourceRow}>
               <PlatformLogo platform="instagram" size={15} />
@@ -361,23 +357,6 @@ const styles = StyleSheet.create({
   thumbCoverImage: {
     width: "100%",
     height: "100%",
-  },
-  thumbTimeChip: {
-    position: "absolute",
-    bottom: 8,
-    right: 8,
-    backgroundColor: "rgba(0,0,0,0.75)",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  thumbTimeChipText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "900",
   },
   saveCardTimestamp: {
     fontSize: 11,

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import {
   View,
   Text,
@@ -119,15 +119,22 @@ export default function OnboardingScreen() {
     return () => loop.stop();
   }, [ambientAnim]);
 
-  useEffect(() => {
+  const hasMountedStepRef = useRef(false);
+
+  useLayoutEffect(() => {
     const dir = step >= prevStepRef.current ? 1 : -1;
     setSlideDir(dir);
     prevStepRef.current = step;
+    if (!hasMountedStepRef.current) {
+      hasMountedStepRef.current = true;
+      slideAnim.setValue(1);
+      return;
+    }
     slideAnim.setValue(0);
     Animated.spring(slideAnim, {
       toValue: 1,
-      tension: 78,
-      friction: 9,
+      tension: 82,
+      friction: 10,
       useNativeDriver: Platform.OS !== "web",
     }).start();
   }, [step, slideAnim]);

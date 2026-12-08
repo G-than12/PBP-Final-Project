@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,9 @@ import {
   Platform,
   Animated,
   Image,
+  Easing,
 } from "react-native";
+import Svg, { Defs, LinearGradient, Stop, Rect } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
@@ -48,21 +50,182 @@ export function OnboardingDemoStep({
   onNext,
 }: OnboardingDemoStepProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const useNative = Platform.OS !== "web";
   const [demoStage, setDemoStage] = useState(0);
+  const [showShareSheet, setShowShareSheet] = useState(false);
+  const [showSaveSheet, setShowSaveSheet] = useState(false);
   const [pinToggle, setPinToggle] = useState(false);
-  const sheetAnim = useRef(new Animated.Value(0)).current;
+
+  const backdropAnim = useRef(new Animated.Value(0)).current;
+  const shareSheetAnim = useRef(new Animated.Value(0)).current;
+  const saveSheetAnim = useRef(new Animated.Value(0)).current;
+  const resepSelectAnim = useRef(new Animated.Value(0)).current;
+  const pinToggleAnim = useRef(new Animated.Value(0)).current;
+  const successAnim = useRef(new Animated.Value(0)).current;
+  const hintBobAnim = useRef(new Animated.Value(0)).current;
+  const isTransitioningRef = useRef(false);
 
   useEffect(() => {
-    if (demoStage >= 1 && demoStage <= 3) {
-      sheetAnim.setValue(0);
-      Animated.spring(sheetAnim, {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(hintBobAnim, {
+          toValue: 1,
+          duration: 950,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(hintBobAnim, {
+          toValue: 0,
+          duration: 950,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [hintBobAnim, useNative]);
+
+  useEffect(() => {
+    Animated.spring(pinToggleAnim, {
+      toValue: pinToggle ? 1 : 0,
+      tension: 140,
+      friction: 14,
+      overshootClamping: true,
+      useNativeDriver: useNative,
+    }).start();
+  }, [pinToggle, pinToggleAnim, useNative]);
+
+  useLayoutEffect(() => {
+    if (demoStage === 4) {
+      successAnim.setValue(0);
+      Animated.spring(successAnim, {
         toValue: 1,
-        tension: 80,
-        friction: 9,
-        useNativeDriver: Platform.OS !== "web",
+        tension: 76,
+        friction: 8,
+        useNativeDriver: useNative,
       }).start();
     }
-  }, [demoStage, sheetAnim]);
+  }, [demoStage, successAnim, useNative]);
+
+  const openShareSheet = () => {
+    if (isTransitioningRef.current || demoStage !== 0) return;
+    isTransitioningRef.current = true;
+    Haptics.selectionAsync();
+
+    shareSheetAnim.setValue(0);
+    backdropAnim.setValue(0);
+    setShowShareSheet(true);
+    setDemoStage(1);
+
+    Animated.parallel([
+      Animated.timing(backdropAnim, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }),
+      Animated.spring(shareSheetAnim, {
+        toValue: 1,
+        tension: 82,
+        friction: 12,
+        overshootClamping: true,
+        useNativeDriver: useNative,
+      }),
+    ]).start(() => {
+      isTransitioningRef.current = false;
+    });
+  };
+
+  const openSaveSheetFromShare = () => {
+    if (isTransitioningRef.current || demoStage !== 1) return;
+    isTransitioningRef.current = true;
+    Haptics.selectionAsync();
+
+    saveSheetAnim.setValue(0);
+    resepSelectAnim.setValue(0);
+
+    Animated.timing(shareSheetAnim, {
+      toValue: 0,
+      duration: 150,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: useNative,
+    }).start(() => {
+      setShowShareSheet(false);
+      setShowSaveSheet(true);
+      setDemoStage(2);
+
+      Animated.spring(saveSheetAnim, {
+        toValue: 1,
+        tension: 80,
+        friction: 12,
+        overshootClamping: true,
+        useNativeDriver: useNative,
+      }).start(() => {
+        isTransitioningRef.current = false;
+      });
+    });
+  };
+
+  const selectResepFolder = () => {
+    if (isTransitioningRef.current || demoStage !== 2) return;
+    Haptics.selectionAsync();
+    setDemoStage(3);
+    Animated.spring(resepSelectAnim, {
+      toValue: 1,
+      tension: 110,
+      friction: 10,
+      useNativeDriver: useNative,
+    }).start();
+  };
+
+  const completeSaveDemo = () => {
+    if (isTransitioningRef.current || demoStage !== 3) return;
+    isTransitioningRef.current = true;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+    Animated.parallel([
+      Animated.timing(saveSheetAnim, {
+        toValue: 0,
+        duration: 170,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(backdropAnim, {
+        toValue: 0,
+        duration: 170,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }),
+    ]).start(() => {
+      setShowSaveSheet(false);
+      setDemoStage(4);
+      isTransitioningRef.current = false;
+    });
+  };
+
+  const resetDemo = () => {
+    isTransitioningRef.current = false;
+    backdropAnim.setValue(0);
+    shareSheetAnim.setValue(0);
+    saveSheetAnim.setValue(0);
+    resepSelectAnim.setValue(0);
+    setShowShareSheet(false);
+    setShowSaveSheet(false);
+    setPinToggle(false);
+    setDemoStage(0);
+  };
+
+  const hintFloatStyle = {
+    transform: [
+      {
+        translateY: hintBobAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, -4],
+        }),
+      },
+    ],
+  };
 
   if (demoStage >= 4) {
     return (
@@ -73,16 +236,42 @@ export function OnboardingDemoStep({
           isDark={isDark}
           onBackPress={() => {
             Haptics.selectionAsync();
-            setDemoStage(0);
+            resetDemo();
           }}
           backAccessibilityLabel="Ulangi demo"
           onSkip={onSkip}
         />
 
-        <Animated.View style={[styles.demoSuccessContainer, animatedSlideStyle]}>
-          <View style={styles.successCircle}>
+        <Animated.View
+          style={[
+            styles.demoSuccessContainer,
+            animatedSlideStyle,
+            { opacity: successAnim },
+          ]}
+        >
+          <Animated.View
+            style={[
+              styles.successCircle,
+              {
+                transform: [
+                  {
+                    scale: successAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.55, 1],
+                    }),
+                  },
+                  {
+                    rotate: successAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ["-14deg", "0deg"],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
             <Check size={42} color="#000000" strokeWidth={3.5} />
-          </View>
+          </Animated.View>
           <Text style={styles.demoSuccessTitle}>Tersimpan!</Text>
           <Text style={styles.demoSuccessSub}>
             Reel masuk ke koleksi "Resep"
@@ -99,7 +288,7 @@ export function OnboardingDemoStep({
             style={styles.replayDemoBtn}
             onPress={() => {
               Haptics.selectionAsync();
-              setDemoStage(0);
+              resetDemo();
             }}
           >
             <RotateCcw size={14} color="#C9C4BC" />
@@ -127,7 +316,23 @@ export function OnboardingDemoStep({
           style={styles.reelBgImage}
           resizeMode="cover"
         />
-        <View style={styles.reelBottomScrim} />
+        <Svg
+          pointerEvents="none"
+          style={styles.reelBottomScrim}
+          width="100%"
+          height="100%"
+          preserveAspectRatio="none"
+        >
+          <Defs>
+            <LinearGradient id="reelScrimGrad" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#000000" stopOpacity="0" />
+              <Stop offset="0.48" stopColor="#000000" stopOpacity="0" />
+              <Stop offset="0.72" stopColor="#000000" stopOpacity="0.42" />
+              <Stop offset="1" stopColor="#000000" stopOpacity="0.86" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#reelScrimGrad)" />
+        </Svg>
 
         <View style={styles.reelTopSource}>
           <PlatformLogo platform="instagram" size={18} />
@@ -151,37 +356,39 @@ export function OnboardingDemoStep({
           <TouchableOpacity
             style={styles.shareDemoBtn}
             activeOpacity={0.85}
-            onPress={() => {
-              Haptics.selectionAsync();
-              setDemoStage(1);
-            }}
+            onPress={openShareSheet}
           >
-            <View style={styles.shareTooltip}>
+            <Animated.View style={[styles.shareTooltip, hintFloatStyle]}>
               <Text style={styles.shareTooltipText}>Ketuk Bagikan</Text>
               <ArrowDown size={11} color="#000000" strokeWidth={3} />
-            </View>
+            </Animated.View>
             <Share2 size={22} color="#000000" />
             <Text style={styles.shareDemoText}>Bagikan</Text>
           </TouchableOpacity>
         )}
 
-        {demoStage >= 1 && <View style={styles.reelBackdropDim} />}
+        {(showShareSheet || showSaveSheet) && (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.reelBackdropDim, { opacity: backdropAnim }]}
+          />
+        )}
       </View>
 
       {/* Fake Sheet: Share Dialog */}
-      {demoStage === 1 && (
+      {showShareSheet && (
         <Animated.View
           style={[
             styles.fakeSheet,
             {
               backgroundColor: isDark ? "#242220" : "#FFFFFF",
               borderColor: isDark ? "#4A4640" : "#000000",
-              opacity: sheetAnim,
+              opacity: shareSheetAnim,
               transform: [
                 {
-                  translateY: sheetAnim.interpolate({
+                  translateY: shareSheetAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [48, 0],
+                    outputRange: [220, 0],
                   }),
                 },
               ],
@@ -215,15 +422,12 @@ export function OnboardingDemoStep({
             <TouchableOpacity
               style={styles.highlightAppBtn}
               activeOpacity={0.85}
-              onPress={() => {
-                Haptics.selectionAsync();
-                setDemoStage(2);
-              }}
+              onPress={openSaveSheetFromShare}
             >
-              <View style={styles.highlightTooltip}>
+              <Animated.View style={[styles.highlightTooltip, hintFloatStyle]}>
                 <ArrowDown size={11} color="#000000" strokeWidth={3} />
                 <Text style={styles.highlightTooltipText}>Ketuk SimpanIn</Text>
-              </View>
+              </Animated.View>
               <SimpanInMascot small size={34} />
               <Text style={styles.highlightAppName}>SimpanIn</Text>
             </TouchableOpacity>
@@ -270,7 +474,7 @@ export function OnboardingDemoStep({
       )}
 
       {/* Fake Sheet: Save to SimpanIn */}
-      {demoStage >= 2 && (
+      {showSaveSheet && (
         <Animated.View
           style={[
             styles.fakeSheet,
@@ -278,12 +482,12 @@ export function OnboardingDemoStep({
             {
               backgroundColor: isDark ? "#242220" : "#FFFFFF",
               borderColor: isDark ? "#4A4640" : "#000000",
-              opacity: sheetAnim,
+              opacity: saveSheetAnim,
               transform: [
                 {
-                  translateY: sheetAnim.interpolate({
+                  translateY: saveSheetAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [48, 0],
+                    outputRange: [260, 0],
                   }),
                 },
               ],
@@ -330,17 +534,29 @@ export function OnboardingDemoStep({
               style={[
                 styles.toggleTrack,
                 {
-                  backgroundColor: isDark ? "#3A3630" : "#DDDDDD",
+                  backgroundColor: pinToggle
+                    ? "#A6E3D1"
+                    : isDark
+                    ? "#3A3630"
+                    : "#DDDDDD",
                   borderColor: isDark ? "#4A4640" : "#000000",
                 },
-                pinToggle && styles.toggleTrackOn,
               ]}
             >
-              <View
+              <Animated.View
                 style={[
                   styles.toggleThumb,
-                  { borderColor: isDark ? "#4A4640" : "#000000" },
-                  pinToggle && styles.toggleThumbOn,
+                  {
+                    borderColor: isDark ? "#4A4640" : "#000000",
+                    transform: [
+                      {
+                        translateX: pinToggleAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, 20],
+                        }),
+                      },
+                    ],
+                  },
                 ]}
               />
             </View>
@@ -355,21 +571,20 @@ export function OnboardingDemoStep({
               return (
                 <TouchableOpacity
                   key={folderName}
+                  activeOpacity={isResep && demoStage === 2 ? 0.8 : 1}
                   style={[
                     styles.folderRow,
-                    { borderColor: isDark ? "#3A3630" : "#E5E1DA" },
-                    isSelected && [
-                      styles.folderRowSelected,
-                      {
-                        backgroundColor: isDark ? "#3A321E" : "#FFF3C8",
-                        borderColor: isDark ? "#7A6830" : "#000000",
-                      },
-                    ],
+                    {
+                      borderColor: isDark ? "#2E2B28" : "#EAE5DC",
+                    },
+                    isSelected && {
+                      backgroundColor: isDark ? "#3A321E" : "#FFF3C8",
+                      borderColor: isDark ? "#7A6830" : "#000000",
+                    },
                   ]}
                   onPress={() => {
                     if (isResep) {
-                      Haptics.selectionAsync();
-                      setDemoStage(3);
+                      selectResepFolder();
                     }
                   }}
                 >
@@ -396,17 +611,33 @@ export function OnboardingDemoStep({
                     </Text>
                   </View>
                   {isResep && demoStage === 2 && (
-                    <View style={styles.folderHintBadge}>
+                    <Animated.View
+                      style={[styles.folderHintBadge, hintFloatStyle]}
+                    >
                       <ArrowLeft size={11} color="#000000" strokeWidth={3} />
                       <Text style={styles.folderHintText}>Pilih ini</Text>
-                    </View>
+                    </Animated.View>
                   )}
                   {isResep && demoStage >= 3 && (
-                    <Check
-                      size={16}
-                      color={isDark ? "#F7CB54" : "#000000"}
-                      strokeWidth={3}
-                    />
+                    <Animated.View
+                      style={{
+                        opacity: resepSelectAnim,
+                        transform: [
+                          {
+                            scale: resepSelectAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0.4, 1],
+                            }),
+                          },
+                        ],
+                      }}
+                    >
+                      <Check
+                        size={16}
+                        color={isDark ? "#F7CB54" : "#000000"}
+                        strokeWidth={3}
+                      />
+                    </Animated.View>
                   )}
                 </TouchableOpacity>
               );
@@ -415,12 +646,27 @@ export function OnboardingDemoStep({
 
           <View style={styles.saveBtnWrapper}>
             {demoStage === 3 && (
-              <View
+              <Animated.View
                 style={[
                   styles.saveHintTooltip,
                   {
                     backgroundColor: isDark ? "#2E2B28" : "#FFFFFF",
                     borderColor: isDark ? "#4A4640" : "#000000",
+                    opacity: resepSelectAnim,
+                    transform: [
+                      {
+                        translateY: Animated.add(
+                          resepSelectAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                          hintBobAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, -3],
+                          })
+                        ),
+                      },
+                    ],
                   },
                 ]}
               >
@@ -428,20 +674,13 @@ export function OnboardingDemoStep({
                 <Text style={[styles.saveHintText, { color: theme.text }]}>
                   Sekarang ketuk Simpan
                 </Text>
-              </View>
+              </Animated.View>
             )}
             <NeoButton
               variant={demoStage === 3 ? "yellow" : "secondary"}
               size="lg"
               disabled={demoStage !== 3}
-              onPress={() => {
-                if (demoStage === 3) {
-                  Haptics.notificationAsync(
-                    Haptics.NotificationFeedbackType.Success
-                  );
-                  setDemoStage(4);
-                }
-              }}
+              onPress={completeSaveDemo}
             >
               {demoStage === 3 ? "Simpan ke Resep" : "Pilih folder Resep"}
             </NeoButton>
@@ -482,11 +721,10 @@ const styles = StyleSheet.create({
   },
   reelBottomScrim: {
     position: "absolute",
+    top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    height: "42%",
-    backgroundColor: "rgba(0, 0, 0, 0.58)",
     zIndex: 1,
   },
   reelTopSource: {
@@ -760,9 +998,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderBottomWidth: 1,
+    borderWidth: 1.5,
     borderColor: "#E5E1DA",
-    borderRadius: 8,
+    borderRadius: 10,
   },
   folderRowSelected: {
     backgroundColor: "#FFF3C8",
