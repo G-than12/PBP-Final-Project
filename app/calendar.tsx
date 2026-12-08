@@ -35,7 +35,7 @@ type ArchiveMainView = "calendar" | "grid";
 
 export default function CalendarScreen() {
   const router = useRouter();
-  const scrollViewRef = useRef<any>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 

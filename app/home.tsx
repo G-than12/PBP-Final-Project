@@ -161,7 +161,7 @@ export default function HomeScreen() {
     });
   }, [collections, sortOption]);
 
-  const sortButtonRef = useRef<any>(null);
+  const sortButtonRef = useRef<React.ComponentRef<typeof View>>(null);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [sortMenuPos, setSortMenuPos] = useState({ top: 220, right: 16 });
   const gridAnim = useRef(new Animated.Value(0)).current;

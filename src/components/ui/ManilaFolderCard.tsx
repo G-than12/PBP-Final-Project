@@ -34,7 +34,7 @@ export function ManilaFolderCard({
   onPress,
   onLongPress,
 }: ManilaFolderCardProps) {
-  const cardRef = React.useRef<any>(null);
+  const cardRef = React.useRef<React.ComponentRef<typeof View>>(null);
   const scaleAnim = React.useRef(new Animated.Value(1)).current;
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
@@ -65,13 +65,8 @@ export function ManilaFolderCard({
   const handleLongPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (onLongPress) {
-      const cardNode = cardRef.current as {
-        measureInWindow?: (
-          cb: (x: number, y: number, width: number, height: number) => void
-        ) => void;
-      } | null;
-      if (cardNode?.measureInWindow) {
-        cardNode.measureInWindow(
+      if (cardRef.current?.measureInWindow) {
+        cardRef.current.measureInWindow(
           (x: number, y: number, width: number, height: number) => {
             if (width > 0 && height > 0) {
               onLongPress({ x, y, width, height });

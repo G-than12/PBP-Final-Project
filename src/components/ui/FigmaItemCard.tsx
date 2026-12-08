@@ -36,7 +36,7 @@ export function FigmaItemCard({
   selectionMode = false,
   isSelected = false,
 }: FigmaItemCardProps) {
-  const cardRef = React.useRef<any>(null);
+  const cardRef = React.useRef<React.ComponentRef<typeof View>>(null);
   const scaleAnim = React.useRef(new Animated.Value(1)).current;
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
