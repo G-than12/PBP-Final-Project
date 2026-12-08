@@ -697,3 +697,134 @@ export function mergeItemsWithTombstones(params: {
     itemsToPush: Array.from(pushMap.values()),
   };
 }
+
+export type WorkspaceSessionAction =
+  | { type: "none" }
+  | { type: "clear_cloud_workspace" }
+  | { type: "bind_owner"; userId: string; projectUrl: string | null }
+  | { type: "switch_owner_and_clear"; userId: string; projectUrl: string | null };
+
+/**
+ * Decides how the local workspace should react to the current Supabase auth session:
+ * - Clears leftover cloud-owned data when unauthenticated (`activeUserId === null`).
+ * - Clears and switches ownership when a different user or Supabase project signs in.
+ * - Preserves pure guest/offline data when no cloud ownership or sync history exists.
+ */
+export function resolveAuthWorkspaceAction(params: {
+  activeUserId: string | null;
+  currentProjectUrl: string | null;
+  storedOwnerUserId: string | null;
+  storedProjectUrl: string | null;
+  cloudSyncEnabled: boolean;
+  lastCloudSyncAt?: number | null;
+}): WorkspaceSessionAction {
+  const normalizedProject = params.currentProjectUrl?.trim() || null;
+  const storedProject = params.storedProjectUrl?.trim() || null;
+  const hasCloudState = Boolean(
+    params.storedOwnerUserId ||
+      params.cloudSyncEnabled ||
+      (typeof params.lastCloudSyncAt === "number" &&
+        Number.isFinite(params.lastCloudSyncAt))
+  );
+
+  if (!params.activeUserId) {
+    return hasCloudState ? { type: "clear_cloud_workspace" } : { type: "none" };
+  }
+
+  const differentOwner = Boolean(
+    params.storedOwnerUserId && params.storedOwnerUserId !== params.activeUserId
+  );
+  const differentProject = Boolean(
+    storedProject && normalizedProject && storedProject !== normalizedProject
+  );
+
+  if (differentOwner || differentProject) {
+    return {
+      type: "switch_owner_and_clear",
+      userId: params.activeUserId,
+      projectUrl: normalizedProject,
+    };
+  }
+
+  if (
+    params.storedOwnerUserId !== params.activeUserId ||
+    storedProject !== normalizedProject
+  ) {
+    return {
+      type: "bind_owner",
+      userId: params.activeUserId,
+      projectUrl: normalizedProject,
+    };
+  }
+
+  return { type: "none" };
+}
+
+export interface ParsedAuthRedirectUrl {
+  isRecovery: boolean;
+  accessToken?: string;
+  refreshToken?: string;
+  code?: string;
+  tokenHash?: string;
+  type?: string;
+  error?: string;
+  errorDescription?: string;
+}
+
+export type ParsedAuthRecoveryUrl = ParsedAuthRedirectUrl;
+
+/**
+ * Parses Supabase OAuth / recovery callback parameters from URL query string or hash fragment.
+ */
+export function parseSupabaseAuthRedirectUrl(url: string): ParsedAuthRedirectUrl {
+  if (!url || typeof url !== "string") {
+    return { isRecovery: false };
+  }
+
+  const hashIdx = url.indexOf("#");
+  const queryIdx = url.indexOf("?");
+  const queryStr =
+    queryIdx !== -1
+      ? url.slice(queryIdx + 1, hashIdx !== -1 && hashIdx > queryIdx ? hashIdx : undefined)
+      : "";
+  const hashStr = hashIdx !== -1 ? url.slice(hashIdx + 1) : "";
+
+  const queryParams = new URLSearchParams(queryStr);
+  const hashParams = new URLSearchParams(hashStr);
+
+  const getParam = (key: string): string | undefined =>
+    hashParams.get(key) || queryParams.get(key) || undefined;
+
+  const type = getParam("type")?.toLowerCase();
+  const recoveryFlag = getParam("recovery");
+  const accessToken = getParam("access_token");
+  const refreshToken = getParam("refresh_token");
+  const code = getParam("code");
+  const tokenHash = getParam("token_hash");
+  const error = getParam("error");
+  const errorDescription = getParam("error_description");
+
+  const isRecovery =
+    type === "recovery" ||
+    recoveryFlag === "1" ||
+    recoveryFlag === "true" ||
+    Boolean(tokenHash && type === "recovery");
+
+  return {
+    isRecovery,
+    accessToken,
+    refreshToken,
+    code,
+    tokenHash,
+    type,
+    error,
+    errorDescription,
+  };
+}
+
+/**
+ * Parses Supabase recovery callback parameters from either URL query string or hash fragment.
+ */
+export function parseAuthRecoveryUrl(url: string): ParsedAuthRecoveryUrl {
+  return parseSupabaseAuthRedirectUrl(url);
+}

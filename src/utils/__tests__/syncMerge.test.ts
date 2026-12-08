@@ -15,9 +15,12 @@ import {
   markMutationSucceeded,
   mergeCollectionsWithTombstones,
   mergeItemsWithTombstones,
+  parseAuthRecoveryUrl,
+  parseSupabaseAuthRedirectUrl,
   parseTimestampMs,
   pruneTombstones,
   recordTombstone,
+  resolveAuthWorkspaceAction,
   shouldAutoPullCloudSync,
 } from "../syncMerge";
 
@@ -390,6 +393,167 @@ describe("syncMerge", () => {
           force: true,
         }),
         true
+      );
+    });
+  });
+
+  describe("resolveAuthWorkspaceAction", () => {
+    it("preserves guest workspace when unauthenticated and no cloud history exists", () => {
+      assert.deepEqual(
+        resolveAuthWorkspaceAction({
+          activeUserId: null,
+          currentProjectUrl: "https://proj.supabase.co",
+          storedOwnerUserId: null,
+          storedProjectUrl: null,
+          cloudSyncEnabled: false,
+          lastCloudSyncAt: null,
+        }),
+        { type: "none" }
+      );
+    });
+
+    it("clears cloud workspace when unauthenticated but stored data belonged to an account", () => {
+      assert.deepEqual(
+        resolveAuthWorkspaceAction({
+          activeUserId: null,
+          currentProjectUrl: "https://proj.supabase.co",
+          storedOwnerUserId: "user_a",
+          storedProjectUrl: "https://proj.supabase.co",
+          cloudSyncEnabled: true,
+          lastCloudSyncAt: 1700000000000,
+        }),
+        { type: "clear_cloud_workspace" }
+      );
+
+      // Legacy synced store before storedOwnerUserId existed
+      assert.deepEqual(
+        resolveAuthWorkspaceAction({
+          activeUserId: null,
+          currentProjectUrl: "https://proj.supabase.co",
+          storedOwnerUserId: null,
+          storedProjectUrl: null,
+          cloudSyncEnabled: false,
+          lastCloudSyncAt: 1700000000000,
+        }),
+        { type: "clear_cloud_workspace" }
+      );
+    });
+
+    it("switches and clears workspace when a different account or project signs in", () => {
+      assert.deepEqual(
+        resolveAuthWorkspaceAction({
+          activeUserId: "user_b",
+          currentProjectUrl: "https://proj.supabase.co",
+          storedOwnerUserId: "user_a",
+          storedProjectUrl: "https://proj.supabase.co",
+          cloudSyncEnabled: true,
+          lastCloudSyncAt: 1700000000000,
+        }),
+        {
+          type: "switch_owner_and_clear",
+          userId: "user_b",
+          projectUrl: "https://proj.supabase.co",
+        }
+      );
+
+      assert.deepEqual(
+        resolveAuthWorkspaceAction({
+          activeUserId: "user_a",
+          currentProjectUrl: "https://newproj.supabase.co",
+          storedOwnerUserId: "user_a",
+          storedProjectUrl: "https://oldproj.supabase.co",
+          cloudSyncEnabled: true,
+          lastCloudSyncAt: 1700000000000,
+        }),
+        {
+          type: "switch_owner_and_clear",
+          userId: "user_a",
+          projectUrl: "https://newproj.supabase.co",
+        }
+      );
+    });
+
+    it("binds ownership without clearing when transitioning from guest to first login", () => {
+      assert.deepEqual(
+        resolveAuthWorkspaceAction({
+          activeUserId: "user_a",
+          currentProjectUrl: "https://proj.supabase.co",
+          storedOwnerUserId: null,
+          storedProjectUrl: null,
+          cloudSyncEnabled: false,
+          lastCloudSyncAt: null,
+        }),
+        {
+          type: "bind_owner",
+          userId: "user_a",
+          projectUrl: "https://proj.supabase.co",
+        }
+      );
+    });
+  });
+
+  describe("parseAuthRecoveryUrl", () => {
+    it("extracts hash recovery tokens and query recovery params", () => {
+      assert.deepEqual(
+        parseAuthRecoveryUrl(
+          "http://localhost:8081/#access_token=abc&refresh_token=def&type=recovery"
+        ),
+        {
+          isRecovery: true,
+          accessToken: "abc",
+          refreshToken: "def",
+          code: undefined,
+          tokenHash: undefined,
+          type: "recovery",
+          error: undefined,
+          errorDescription: undefined,
+        }
+      );
+
+      assert.deepEqual(
+        parseAuthRecoveryUrl(
+          "simpanin://auth?token_hash=th_123&type=recovery"
+        ),
+        {
+          isRecovery: true,
+          accessToken: undefined,
+          refreshToken: undefined,
+          code: undefined,
+          tokenHash: "th_123",
+          type: "recovery",
+          error: undefined,
+          errorDescription: undefined,
+        }
+      );
+
+      assert.deepEqual(
+        parseAuthRecoveryUrl("http://localhost:8081/home"),
+        {
+          isRecovery: false,
+          accessToken: undefined,
+          refreshToken: undefined,
+          code: undefined,
+          tokenHash: undefined,
+          type: undefined,
+          error: undefined,
+          errorDescription: undefined,
+        }
+      );
+
+      assert.deepEqual(
+        parseSupabaseAuthRedirectUrl(
+          "http://localhost:8081/auth?error=access_denied&error_description=User+cancelled"
+        ),
+        {
+          isRecovery: false,
+          accessToken: undefined,
+          refreshToken: undefined,
+          code: undefined,
+          tokenHash: undefined,
+          type: undefined,
+          error: "access_denied",
+          errorDescription: "User cancelled",
+        }
       );
     });
   });

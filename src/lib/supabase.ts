@@ -7,6 +7,10 @@ const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() || "";
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+export function getConfiguredSupabaseUrl(): string | null {
+  return supabaseUrl || null;
+}
+
 const ssrSafeAuthStorage = {
   getItem: async (key: string) => {
     if (Platform.OS === "web" && typeof window === "undefined") {

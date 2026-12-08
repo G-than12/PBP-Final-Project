@@ -18,6 +18,7 @@ import {
 } from "../utils/metadataParser";
 import {
   cancelDeadlineNotification,
+  cancelUnreviewedReminder,
   syncNotificationEnabledState,
 } from "../utils/notificationManager";
 import {
@@ -92,6 +93,8 @@ export const SYSTEM_COLLECTION: Collection = {
 
 interface SimpanInStoreState {
   isOnboarded: boolean;
+  cloudOwnerUserId: string | null;
+  cloudProjectUrl: string | null;
   settings: AppSettings;
   collections: Collection[];
   items: SavedItem[];
@@ -169,6 +172,11 @@ interface SimpanInStoreState {
   }) => ImportDatabaseResult;
 
   // Cloud Sync Queue & Reconciliation
+  prepareWorkspaceForAuthenticatedUser: (
+    userId: string,
+    projectUrl: string | null
+  ) => void;
+  clearLocalWorkspaceForSignOut: () => void;
   recordQueueMutationResult: (
     key: string,
     result:
@@ -240,8 +248,27 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
         });
       };
 
+      const cancelLocalItemNotifications = (items: ReadonlyArray<SavedItem>) => {
+        for (const it of items) {
+          if (it.reminderNotificationId) {
+            cancelDeadlineNotification(it.reminderNotificationId);
+          }
+        }
+      };
+
+      const buildEmptyWorkspaceSlice = () => ({
+        collections: [SYSTEM_COLLECTION],
+        items: [],
+        deletedCollections: [],
+        deletedItems: [],
+        pendingSyncQueue: [],
+        sortOption: "title" as SortOption,
+      });
+
       return {
         isOnboarded: false,
+        cloudOwnerUserId: null,
+        cloudProjectUrl: null,
         settings: {
           darkMode: false,
           homeTitle: ["Simpan sekarang.", "Temukan kapan saja."],
@@ -262,11 +289,9 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
             if (val && !state.isOnboarded) {
               return {
                 isOnboarded: true,
-                collections: [SYSTEM_COLLECTION],
-                items: [],
-                deletedCollections: [],
-                deletedItems: [],
-                pendingSyncQueue: [],
+                cloudOwnerUserId: null,
+                cloudProjectUrl: null,
+                ...buildEmptyWorkspaceSlice(),
               };
             }
             return { isOnboarded: val };
@@ -836,21 +861,10 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
         resetToCleanDatabase: () => {
           set((state) => {
             const now = Date.now();
-            for (const it of state.items) {
-              if (it.reminderNotificationId) {
-                cancelDeadlineNotification(it.reminderNotificationId);
-              }
-            }
+            cancelLocalItemNotifications(state.items);
 
             if (!state.isOnboarded) {
-              return {
-                collections: [SYSTEM_COLLECTION],
-                items: [],
-                deletedCollections: [],
-                deletedItems: [],
-                pendingSyncQueue: [],
-                sortOption: "title",
-              };
+              return buildEmptyWorkspaceSlice();
             }
 
             const removedCols = state.collections.filter(
@@ -885,14 +899,13 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
               : state.pendingSyncQueue;
 
             return {
-              collections: [SYSTEM_COLLECTION],
-              items: [],
+              ...buildEmptyWorkspaceSlice(),
               deletedCollections: nextDeletedCols,
               deletedItems: nextDeletedItems,
               pendingSyncQueue: nextQueue,
-              sortOption: "title",
             };
           });
+          cancelUnreviewedReminder().catch(() => {});
           clearAllCachedThumbnails().catch(() => {});
         },
 
@@ -1236,6 +1249,71 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
           return summary;
         },
 
+        prepareWorkspaceForAuthenticatedUser: (userId, projectUrl) => {
+          const normalizedProject = projectUrl?.trim() || null;
+          let shouldClearThumbnails = false;
+
+          set((state) => {
+            const differentOwner = Boolean(
+              state.cloudOwnerUserId && state.cloudOwnerUserId !== userId
+            );
+            const differentProject = Boolean(
+              state.cloudProjectUrl &&
+                normalizedProject &&
+                state.cloudProjectUrl !== normalizedProject
+            );
+
+            if (differentOwner || differentProject) {
+              cancelLocalItemNotifications(state.items);
+              shouldClearThumbnails = true;
+              return {
+                ...buildEmptyWorkspaceSlice(),
+                cloudOwnerUserId: userId,
+                cloudProjectUrl: normalizedProject,
+                settings: {
+                  ...state.settings,
+                  lastCloudSyncAt: null,
+                },
+              };
+            }
+
+            if (
+              state.cloudOwnerUserId === userId &&
+              state.cloudProjectUrl === normalizedProject
+            ) {
+              return {};
+            }
+
+            return {
+              cloudOwnerUserId: userId,
+              cloudProjectUrl: normalizedProject,
+            };
+          });
+
+          if (shouldClearThumbnails) {
+            cancelUnreviewedReminder().catch(() => {});
+            clearAllCachedThumbnails().catch(() => {});
+          }
+        },
+
+        clearLocalWorkspaceForSignOut: () => {
+          set((state) => {
+            cancelLocalItemNotifications(state.items);
+            return {
+              ...buildEmptyWorkspaceSlice(),
+              cloudOwnerUserId: null,
+              cloudProjectUrl: null,
+              settings: {
+                ...state.settings,
+                cloudSyncEnabled: false,
+                lastCloudSyncAt: null,
+              },
+            };
+          });
+          cancelUnreviewedReminder().catch(() => {});
+          clearAllCachedThumbnails().catch(() => {});
+        },
+
         recordQueueMutationResult: (key, result) => {
           set((state) => {
             if (result.status === "success") {
@@ -1424,6 +1502,14 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
           syncNotificationEnabledState(
             Boolean(state.settings?.notificationsEnabled)
           );
+          state.cloudOwnerUserId =
+            typeof state.cloudOwnerUserId === "string" && state.cloudOwnerUserId
+              ? state.cloudOwnerUserId
+              : null;
+          state.cloudProjectUrl =
+            typeof state.cloudProjectUrl === "string" && state.cloudProjectUrl
+              ? state.cloudProjectUrl
+              : null;
           state.deletedCollections = Array.isArray(state.deletedCollections)
             ? state.deletedCollections
             : [];
@@ -1440,6 +1526,8 @@ export const useSimpanInStore = create<SimpanInStoreState>()(
             state.deletedCollections = [];
             state.deletedItems = [];
             state.pendingSyncQueue = [];
+            state.cloudOwnerUserId = null;
+            state.cloudProjectUrl = null;
             return;
           }
 

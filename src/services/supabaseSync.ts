@@ -1,3 +1,6 @@
+import { Platform } from "react-native";
+import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
 import { Collection, SavedItem, AppSettings, SyncTombstone } from "../types/models";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 import {
@@ -6,6 +9,8 @@ import {
   getEntityUpdatedAt,
   mergeCollectionsWithTombstones,
   mergeItemsWithTombstones,
+  parseAuthRecoveryUrl,
+  parseSupabaseAuthRedirectUrl,
   parseTimestampMs,
 } from "../utils/syncMerge";
 
@@ -194,6 +199,99 @@ export async function signInWithSupabase(
   return { id: data.user.id, email: data.user.email || email.trim() };
 }
 
+export async function completeOAuthSessionFromUrl(
+  url: string
+): Promise<SupabaseUserInfo | null> {
+  const parsed = parseSupabaseAuthRedirectUrl(url);
+  if (parsed.error || parsed.errorDescription) {
+    throw new Error(parsed.errorDescription || parsed.error || "Login Google gagal.");
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error("Supabase belum dikonfigurasi di file .env.");
+  }
+
+  if (parsed.accessToken && parsed.refreshToken) {
+    const { data, error } = await client.auth.setSession({
+      access_token: parsed.accessToken,
+      refresh_token: parsed.refreshToken,
+    });
+    if (error) throw error;
+    if (data.user) {
+      return { id: data.user.id, email: data.user.email || "" };
+    }
+  } else if (parsed.code) {
+    const { data, error } = await client.auth.exchangeCodeForSession(parsed.code);
+    if (error) throw error;
+    if (data.user) {
+      return { id: data.user.id, email: data.user.email || "" };
+    }
+  }
+
+  return getCurrentSupabaseUser();
+}
+
+export async function signInWithGoogleSupabase(options?: {
+  fromOnboarding?: boolean;
+}): Promise<
+  | { status: "redirecting" }
+  | { status: "cancelled" }
+  | { status: "signed_in"; user: SupabaseUserInfo }
+> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error("Supabase belum dikonfigurasi di file .env.");
+  }
+
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    const querySuffix = options?.fromOnboarding ? "?from=onboarding" : "";
+    const redirectTo = `${window.location.origin}/auth${querySuffix}`;
+    const { error } = await client.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo,
+        queryParams: {
+          prompt: "select_account",
+        },
+      },
+    });
+    if (error) throw error;
+    return { status: "redirecting" };
+  }
+
+  const redirectTo = Linking.createURL("/auth");
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo,
+      skipBrowserRedirect: true,
+      queryParams: {
+        prompt: "select_account",
+      },
+    },
+  });
+  if (error) throw error;
+  if (!data?.url) {
+    throw new Error("URL autentikasi Google tidak tersedia.");
+  }
+
+  const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  if (authResult.type !== "success" || !authResult.url) {
+    const fallbackUser = await getCurrentSupabaseUser().catch(() => null);
+    if (fallbackUser) {
+      return { status: "signed_in", user: fallbackUser };
+    }
+    return { status: "cancelled" };
+  }
+
+  const user = await completeOAuthSessionFromUrl(authResult.url);
+  if (!user) {
+    throw new Error("Sesi Google tidak ditemukan setelah autentikasi.");
+  }
+  return { status: "signed_in", user };
+}
+
 export async function signUpWithSupabase(
   email: string,
   password: string
@@ -246,6 +344,94 @@ export async function resendSignupOtp(email: string): Promise<void> {
   if (error) throw error;
 }
 
+export async function sendPasswordResetEmail(
+  email: string,
+  redirectTo?: string
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error("Layanan cloud belum dikonfigurasi.");
+  }
+  const { error } = await client.auth.resetPasswordForEmail(
+    email.trim(),
+    redirectTo ? { redirectTo } : undefined
+  );
+  if (error) throw error;
+}
+
+export async function verifyRecoveryOtp(
+  email: string,
+  token: string
+): Promise<SupabaseUserInfo> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error("Layanan cloud belum dikonfigurasi.");
+  }
+  const { data, error } = await client.auth.verifyOtp({
+    email: email.trim(),
+    token: token.trim(),
+    type: "recovery",
+  });
+  if (error) throw error;
+  if (!data.user) throw new Error("Verifikasi kode pemulihan gagal.");
+  return { id: data.user.id, email: data.user.email || email.trim() };
+}
+
+export async function updateSupabasePassword(
+  newPassword: string
+): Promise<SupabaseUserInfo> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error("Layanan cloud belum dikonfigurasi.");
+  }
+  const { data, error } = await client.auth.updateUser({
+    password: newPassword,
+  });
+  if (error) throw error;
+  if (!data.user) throw new Error("Gagal memperbarui kata sandi.");
+  return { id: data.user.id, email: data.user.email || "" };
+}
+
+/**
+ * Establishes a Supabase recovery session from a deep-link / redirect URL
+ * containing `#access_token=...&type=recovery`, `?token_hash=...&type=recovery`, or `?code=...`.
+ */
+export async function applyRecoverySessionFromUrl(url: string): Promise<boolean> {
+  const parsed = parseAuthRecoveryUrl(url);
+  if (!parsed.isRecovery && !parsed.code) {
+    return false;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) return parsed.isRecovery;
+
+  if (parsed.accessToken && parsed.refreshToken) {
+    const { error } = await client.auth.setSession({
+      access_token: parsed.accessToken,
+      refresh_token: parsed.refreshToken,
+    });
+    if (error) throw error;
+    return true;
+  }
+
+  if (parsed.tokenHash) {
+    const { error } = await client.auth.verifyOtp({
+      token_hash: parsed.tokenHash,
+      type: "recovery",
+    });
+    if (error) throw error;
+    return true;
+  }
+
+  if (parsed.code) {
+    const { error } = await client.auth.exchangeCodeForSession(parsed.code);
+    if (error) throw error;
+    return parsed.isRecovery;
+  }
+
+  return parsed.isRecovery;
+}
+
 export function translateAuthError(err: any): string {
   const msg = String(err?.message || "").toLowerCase();
   if (msg.includes("invalid login credentials")) {
@@ -257,6 +443,12 @@ export function translateAuthError(err: any): string {
   if (msg.includes("already registered") || msg.includes("already been registered")) {
     return "Email ini sudah terdaftar. Silakan masuk dengan akun Anda.";
   }
+  if (msg.includes("new password should be different") || msg.includes("same_password")) {
+    return "Kata sandi baru harus berbeda dari kata sandi sebelumnya.";
+  }
+  if (msg.includes("auth session missing") || msg.includes("session_not_found")) {
+    return "Sesi pemulihan tidak ditemukan atau sudah kedaluwarsa. Minta ulang email reset sandi.";
+  }
   if (msg.includes("token has expired") || msg.includes("otp") || msg.includes("expired")) {
     return "Kode OTP salah atau sudah kedaluwarsa. Silakan kirim ulang kode.";
   }
@@ -265,6 +457,15 @@ export function translateAuthError(err: any): string {
   }
   if (msg.includes("password should be at least")) {
     return "Kata sandi minimal 6 karakter.";
+  }
+  if (msg.includes("unsupported provider") || msg.includes("provider is not enabled")) {
+    return "Login Google belum diaktifkan di Supabase Dashboard (Authentication → Providers → Google).";
+  }
+  if (msg.includes("access_denied") || msg.includes("user cancelled")) {
+    return "Login Google dibatalkan.";
+  }
+  if (msg.includes("unable to validate email") || msg.includes("invalid email")) {
+    return "Format email tidak valid.";
   }
   return err?.message || "Terjadi kesalahan. Periksa koneksi internet dan coba lagi.";
 }

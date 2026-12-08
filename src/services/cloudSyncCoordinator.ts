@@ -1,19 +1,29 @@
 import { useEffect, useRef } from "react";
-import { AppState, AppStateStatus, Platform } from "react-native";
-import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
+import { AppState, AppStateStatus, Linking, Platform } from "react-native";
+import { useRouter } from "expo-router";
+import {
+  getConfiguredSupabaseUrl,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from "../lib/supabase";
 import { useSimpanInStore, SYSTEM_COLLECTION } from "../store/useSimpanInStore";
 import {
+  applyRecoverySessionFromUrl,
   deleteCollectionFromSupabase,
   deleteItemFromSupabase,
   getActiveSyncUserId,
   pushCollectionToSupabase,
   pushItemToSupabase,
+  signOutSupabase,
   syncAllWithSupabase,
 } from "./supabaseSync";
 import {
   AUTO_PULL_COOLDOWN_MS,
   getEarliestNextRetryAt,
   getReadySyncMutations,
+  parseAuthRecoveryUrl,
+  parseSupabaseAuthRedirectUrl,
+  resolveAuthWorkspaceAction,
   shouldAutoPullCloudSync,
 } from "../utils/syncMerge";
 import {
@@ -37,8 +47,93 @@ let activeFullSyncPromise: Promise<{
 let activeMirrorPromise: Promise<void> | null = null;
 let activeReschedulePromise: Promise<number> | null = null;
 let lastAutoPullAttemptAt: number | null = null;
+let passwordRecoveryPending = false;
 const MIRROR_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 const recentMirrorAttempts = new Map<string, number>();
+
+export function setPasswordRecoveryPending(pending: boolean): void {
+  passwordRecoveryPending = pending;
+}
+
+export function isPasswordRecoveryPending(): boolean {
+  if (passwordRecoveryPending) return true;
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return parseAuthRecoveryUrl(window.location.href).isRecovery;
+  }
+  return false;
+}
+
+export function hasOAuthCallbackUrl(): boolean {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    const parsed = parseSupabaseAuthRedirectUrl(window.location.href);
+    return (
+      !parsed.isRecovery &&
+      Boolean(
+        parsed.accessToken ||
+          parsed.code ||
+          parsed.error ||
+          parsed.errorDescription
+      )
+    );
+  }
+  return false;
+}
+
+async function waitForStoreHydration(): Promise<void> {
+  const persistApi = (useSimpanInStore as any).persist;
+  if (!persistApi || typeof persistApi.hasHydrated !== "function") {
+    return;
+  }
+  if (persistApi.hasHydrated()) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const unsub = persistApi.onFinishHydration(() => {
+      unsub?.();
+      resolve();
+    });
+  });
+}
+
+/**
+ * Ensures local workspace ownership matches the active Supabase session:
+ * clears leftover cloud data when unauthenticated and isolates distinct accounts/projects.
+ */
+export async function reconcileAuthWorkspaceSession(
+  knownUser?: { id: string } | null
+): Promise<void> {
+  await waitForStoreHydration();
+  const activeUserId =
+    knownUser !== undefined ? knownUser?.id ?? null : await getActiveSyncUserId();
+  const state = useSimpanInStore.getState();
+  const action = resolveAuthWorkspaceAction({
+    activeUserId,
+    currentProjectUrl: getConfiguredSupabaseUrl(),
+    storedOwnerUserId: state.cloudOwnerUserId,
+    storedProjectUrl: state.cloudProjectUrl,
+    cloudSyncEnabled: state.settings.cloudSyncEnabled,
+    lastCloudSyncAt: state.settings.lastCloudSyncAt,
+  });
+
+  if (action.type === "clear_cloud_workspace") {
+    state.clearLocalWorkspaceForSignOut();
+  } else if (
+    action.type === "bind_owner" ||
+    action.type === "switch_owner_and_clear"
+  ) {
+    state.prepareWorkspaceForAuthenticatedUser(action.userId, action.projectUrl);
+  }
+}
+
+/**
+ * Signs out from Supabase and wipes synced account data from the local device workspace
+ * so the unauthenticated state returns to a clean empty workspace without remote tombstones.
+ */
+export async function signOutAndClearLocalWorkspace(): Promise<void> {
+  passwordRecoveryPending = false;
+  await signOutSupabase();
+  useSimpanInStore.getState().clearLocalWorkspaceForSignOut();
+}
 
 function isAppForegroundActive(): boolean {
   if (Platform.OS === "web" && typeof document !== "undefined") {
@@ -294,6 +389,15 @@ export async function runFullCloudSync(options?: {
   activeFullSyncPromise = (async () => {
     const syncStartedAt = Date.now();
     lastAutoPullAttemptAt = syncStartedAt;
+    const activeUserId = await getActiveSyncUserId();
+    if (activeUserId) {
+      useSimpanInStore
+        .getState()
+        .prepareWorkspaceForAuthenticatedUser(
+          activeUserId,
+          getConfiguredSupabaseUrl()
+        );
+    }
     const state = useSimpanInStore.getState();
 
     const effectiveSettings = options?.enableCloudSync
@@ -395,6 +499,7 @@ export async function maybeAutoPullCloudSync(options?: {
  * whenever new mutations arrive, backoff elapses, app resumes, auth refreshes, or web regains connectivity.
  */
 export function useCloudSyncLifecycle(): void {
+  const router = useRouter();
   const cloudSyncEnabled = useSimpanInStore(
     (state) => state.settings.cloudSyncEnabled
   );
@@ -405,6 +510,73 @@ export function useCloudSyncLifecycle(): void {
   const pendingSyncQueue = useSimpanInStore((state) => state.pendingSyncQueue);
   const items = useSimpanInStore((state) => state.items);
   const lastUnreviewedCountRef = useRef<number | null>(null);
+
+  // Reconcile local workspace ownership on startup, auth state changes, and recovery links
+  useEffect(() => {
+    void reconcileAuthWorkspaceSession();
+
+    const handleIncomingUrl = (url: string | null | undefined) => {
+      if (!url) return;
+      const parsed = parseAuthRecoveryUrl(url);
+      if (!parsed.isRecovery && !parsed.code) return;
+      applyRecoverySessionFromUrl(url)
+        .then((isRecovery) => {
+          if (isRecovery || parsed.isRecovery) {
+            passwordRecoveryPending = true;
+            router.replace("/auth?recovery=1");
+          }
+        })
+        .catch(() => {});
+    };
+
+    if (Platform.OS !== "web") {
+      Linking.getInitialURL()
+        .then(handleIncomingUrl)
+        .catch(() => {});
+    }
+    const linkingSub =
+      Platform.OS !== "web"
+        ? Linking.addEventListener("url", (event) => handleIncomingUrl(event.url))
+        : null;
+
+    let unsubscribeAuth: (() => void) | null = null;
+    const client = getSupabaseClient();
+    if (client) {
+      const { data } = client.auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY") {
+          passwordRecoveryPending = true;
+          router.replace("/auth?recovery=1");
+          return;
+        }
+        if (event === "SIGNED_OUT") {
+          passwordRecoveryPending = false;
+          useSimpanInStore.getState().clearLocalWorkspaceForSignOut();
+          return;
+        }
+        if (
+          event === "INITIAL_SESSION" ||
+          event === "SIGNED_IN" ||
+          event === "TOKEN_REFRESHED" ||
+          event === "USER_UPDATED"
+        ) {
+          void reconcileAuthWorkspaceSession(session?.user ?? null);
+        }
+      });
+      unsubscribeAuth = () => data.subscription.unsubscribe();
+    }
+
+    const appStateAuthSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void reconcileAuthWorkspaceSession();
+      }
+    });
+
+    return () => {
+      linkingSub?.remove();
+      unsubscribeAuth?.();
+      appStateAuthSub.remove();
+    };
+  }, [router]);
 
   useEffect(() => {
     if (!isOnboarded || items.length === 0) return;
