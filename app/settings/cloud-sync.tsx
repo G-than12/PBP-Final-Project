@@ -27,16 +27,19 @@ import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
+import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
 import { SimpanInMascot } from "../../src/components/ui/SimpanInMascot";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
-import { isSupabaseConfigured } from "../../src/lib/supabase";
+import { getConfiguredSupabaseUrl, isSupabaseConfigured } from "../../src/lib/supabase";
 import {
   SupabaseUserInfo,
   getCurrentSupabaseUser,
-  signOutSupabase,
 } from "../../src/services/supabaseSync";
-import { runFullCloudSync } from "../../src/services/cloudSyncCoordinator";
+import {
+  runFullCloudSync,
+  signOutAndClearLocalWorkspace,
+} from "../../src/services/cloudSyncCoordinator";
 
 export default function CloudSyncScreen() {
   const router = useRouter();
@@ -48,12 +51,13 @@ export default function CloudSyncScreen() {
   const cloudSyncEnabled = settings.cloudSyncEnabled;
   const setCloudSync = useSimpanInStore((state) => state.setCloudSync);
   const pendingSyncQueue = useSimpanInStore((state) => state.pendingSyncQueue);
-  const clearPendingSyncQueue = useSimpanInStore(
-    (state) => state.clearPendingSyncQueue
+  const prepareWorkspaceForAuthenticatedUser = useSimpanInStore(
+    (state) => state.prepareWorkspaceForAuthenticatedUser
   );
 
   const [user, setUser] = useState<SupabaseUserInfo | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
 
   const lastSyncTime = settings.lastCloudSyncAt
     ? new Date(settings.lastCloudSyncAt).toLocaleString("id-ID", {
@@ -91,12 +95,11 @@ export default function CloudSyncScreen() {
     }
   };
 
-  const handleSignOut = async () => {
+  const handleConfirmSignOut = async () => {
     Haptics.selectionAsync();
-    await signOutSupabase();
+    setShowSignOutConfirm(false);
+    await signOutAndClearLocalWorkspace();
     setUser(null);
-    setCloudSync(false);
-    clearPendingSyncQueue();
   };
 
   const handleToggleSync = (val: boolean) => {
@@ -104,6 +107,9 @@ export default function CloudSyncScreen() {
     if (val && !user) {
       Alert.alert("Masuk Diperlukan", "Silakan masuk ke akun SimpanIn terlebih dahulu.");
       return;
+    }
+    if (val && user) {
+      prepareWorkspaceForAuthenticatedUser(user.id, getConfiguredSupabaseUrl());
     }
     setCloudSync(val);
     if (val && user) {
@@ -219,7 +225,10 @@ export default function CloudSyncScreen() {
                   </Text>
                 </View>
                 <TouchableOpacity
-                  onPress={handleSignOut}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setShowSignOutConfirm(true);
+                  }}
                   style={[styles.logoutBtn, { borderColor: isDark ? "#4A4640" : "#000000" }]}
                 >
                   <LogOut size={15} color="#EF4444" />
@@ -397,6 +406,21 @@ export default function CloudSyncScreen() {
         </View>
       </ScrollView>
       </ScreenEntrance>
+
+      <NeoConfirmModal
+        visible={showSignOutConfirm}
+        title="Keluar dari akun?"
+        message={
+          pendingSyncQueue.length > 0
+            ? `Masih ada ${pendingSyncQueue.length} perubahan yang belum tersinkron ke cloud. Jika keluar sekarang, data lokal di perangkat ini akan dikosongkan.`
+            : "Data koleksimu tetap aman tersimpan di cloud. Data lokal di perangkat ini akan dikosongkan hingga kamu masuk kembali."
+        }
+        confirmText="Ya, Keluar"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={handleConfirmSignOut}
+        onCancel={() => setShowSignOutConfirm(false)}
+      />
     </SafeAreaView>
   );
 }

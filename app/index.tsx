@@ -4,6 +4,13 @@ import { useRouter } from "expo-router";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
+import { getConfiguredSupabaseUrl } from "../src/lib/supabase";
+import { getCurrentSupabaseUser } from "../src/services/supabaseSync";
+import {
+  hasOAuthCallbackUrl,
+  isPasswordRecoveryPending,
+  runFullCloudSync,
+} from "../src/services/cloudSyncCoordinator";
 
 export default function SplashScreen() {
   const router = useRouter();
@@ -12,7 +19,34 @@ export default function SplashScreen() {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      if (!active) return;
+      if (isPasswordRecoveryPending()) {
+        router.replace("/auth?recovery=1");
+        return;
+      }
+      if (hasOAuthCallbackUrl()) {
+        try {
+          const user = await getCurrentSupabaseUser();
+          if (user) {
+            const store = useSimpanInStore.getState();
+            if (!store.isOnboarded) store.setOnboarded(true);
+            store.prepareWorkspaceForAuthenticatedUser(
+              user.id,
+              getConfiguredSupabaseUrl()
+            );
+            store.setCloudSync(true);
+            await runFullCloudSync({ enableCloudSync: true });
+            if (active) router.replace("/home");
+            return;
+          }
+        } catch {
+          // Fall back to /auth so user sees any OAuth error feedback
+        }
+        if (active) router.replace("/auth");
+        return;
+      }
       if (isOnboarded) {
         router.replace("/home");
       } else {
@@ -20,8 +54,11 @@ export default function SplashScreen() {
       }
     }, 1100);
 
-    return () => clearTimeout(timer);
-  }, [isOnboarded]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isOnboarded, router]);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>

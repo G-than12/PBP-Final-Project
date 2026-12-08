@@ -35,7 +35,6 @@ import {
 import {
   SupabaseUserInfo,
   getCurrentSupabaseUser,
-  signOutSupabase,
 } from "../../src/services/supabaseSync";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
@@ -49,7 +48,10 @@ import {
   cancelAllReminders,
   scheduleUnreviewedReminder,
 } from "../../src/utils/notificationManager";
-import { rescheduleUpcomingDeadlineNotifications } from "../../src/services/cloudSyncCoordinator";
+import {
+  rescheduleUpcomingDeadlineNotifications,
+  signOutAndClearLocalWorkspace,
+} from "../../src/services/cloudSyncCoordinator";
 
 export default function SettingsMainScreen() {
   const router = useRouter();
@@ -84,12 +86,10 @@ export default function SettingsMainScreen() {
 
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [accountUser, setAccountUser] = useState<SupabaseUserInfo | null>(null);
   const [isCheckingAccount, setIsCheckingAccount] = useState(true);
-  const setCloudSync = useSimpanInStore((state) => state.setCloudSync);
-  const clearPendingSyncQueue = useSimpanInStore(
-    (state) => state.clearPendingSyncQueue
-  );
+  const pendingSyncQueue = useSimpanInStore((state) => state.pendingSyncQueue);
 
   useFocusEffect(
     useCallback(() => {
@@ -110,12 +110,11 @@ export default function SettingsMainScreen() {
     }, [])
   );
 
-  const handleSignOutAccount = async () => {
+  const handleConfirmSignOutAccount = async () => {
     Haptics.selectionAsync();
-    await signOutSupabase();
+    setShowSignOutConfirm(false);
+    await signOutAndClearLocalWorkspace();
     setAccountUser(null);
-    setCloudSync(false);
-    clearPendingSyncQueue();
   };
 
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
@@ -249,7 +248,10 @@ export default function SettingsMainScreen() {
                 </View>
               </View>
               <TouchableOpacity
-                onPress={handleSignOutAccount}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setShowSignOutConfirm(true);
+                }}
                 style={[styles.accountLogoutBtn, { borderColor: isDark ? "#4A4640" : "#000000" }]}
               >
                 <LogOut size={14} color="#EF4444" />
@@ -679,6 +681,22 @@ export default function SettingsMainScreen() {
         cancelText="Batal"
         onConfirm={handleConfirmLoadDemo}
         onCancel={() => setShowDemoConfirm(false)}
+      />
+
+      {/* Sign Out Confirmation Modal */}
+      <NeoConfirmModal
+        visible={showSignOutConfirm}
+        title="Keluar dari akun?"
+        message={
+          pendingSyncQueue.length > 0
+            ? `Masih ada ${pendingSyncQueue.length} perubahan yang belum tersinkron ke cloud. Jika keluar sekarang, data lokal di perangkat ini akan dikosongkan.`
+            : "Data koleksimu tetap aman tersimpan di cloud. Data lokal di perangkat ini akan dikosongkan hingga kamu masuk kembali."
+        }
+        confirmText="Ya, Keluar"
+        cancelText="Batal"
+        isDestructive
+        onConfirm={handleConfirmSignOutAccount}
+        onCancel={() => setShowSignOutConfirm(false)}
       />
     </SafeAreaView>
   );

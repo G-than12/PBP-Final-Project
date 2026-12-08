@@ -68,7 +68,8 @@
           "icon": "./assets/icon.png",
           "color": "#F7CB54"
         }
-      ]
+      ],
+      "expo-web-browser"
     ]
   }
 }
