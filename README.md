@@ -1,136 +1,179 @@
-# 📑 SimpanIn (Mobile Bookmark & Link Manager)
+# 📑 SimpanIn — Mobile Bookmark & Link Manager
+
 > *"Simpan sekali. Temukan kapan saja."*  
 > **Final Project — Pemrograman Berbasis Platform (PBP)**  
-> Built with **React Native (Expo SDK 58)**, **TypeScript**, **Zustand**, and **Neobrutalism Design System**.
+> Dibangun dengan **Expo SDK 58**, **React Native 0.88**, **React 19**, **TypeScript 6**, **Zustand 5**, **Supabase**, dan **Neobrutalism Design System**.
 
 ---
 
-## 🌟 Ringkasan Eksekutif & Latar Belakang
+## 🌟 Ringkasan Proyek
 
-Seringkali pengguna menyimpan inspirasi resep di **Instagram Reels**, rekomendasi tempat wisata di **TikTok**, utas wawasan di **Threads / X**, dan artikel panjang di browser. Namun, tautan-tautan tersebut berakhir tercecer di berbagai aplikasi, terpendam di folder tersimpan masing-masing, atau bahkan terlupakan selamanya (*bookmark hoarding*).
+Banyak tautan penting—mulai dari resep di **Instagram Reels**, referensi wisata di **TikTok**, utas opini di **Threads / X**, repositori **GitHub**, hingga artikel panjang di browser—sering berakhir tercecer atau terlupakan di berbagai aplikasi (*bookmark hoarding*).
 
-**SimpanIn** hadir sebagai solusi terpusat (*all-in-one link hub*) yang mengusung prinsip **Local-First**, **Privasi Penuh**, dan estetika visual **Neobrutalisme** yang segar. Aplikasi ini memungkinkan pengguna menyimpan tautan langsung dari lembar berbagi (*Share Intent*) atau papan klip (*Clipboard*), mengorganisasikannya ke dalam folder berjenjang tak terbatas, serta menyediakan **Mode Fokus** untuk meninjau simpanan secara bertahap.
-
----
-
-## ✨ Fitur Unggulan (Portfolio Highlights)
-
-### 1. 🚀 Native Share Target & Auto Clipboard Detection
-- **System Share Sheet Integration**: Menerima tautan langsung saat pengguna mengetuk tombol *Bagikan* (*Share*) dari Instagram, TikTok, Threads, YouTube, maupun Google Chrome.
-- **Auto-Return Workflow**: Setelah tautan tersimpan ke koleksi yang dipilih, aplikasi menyediakan opsi konfirmasi instan untuk langsung kembali ke aplikasi asal (`BackHandler.exitApp()`) tanpa memutus alur pengguna.
-- **Foreground Clipboard Auto-Detect**: Begitu pengguna menyalin link lalu membuka SimpanIn, muncul banner deteksi cerdas di bagian atas beranda yang siap disimpan hanya dalam 1 ketukan.
-
-### 2. 🎨 8-Langkah Tur Onboarding Interaktif (Pixel-Perfect Figma)
-- Menghadirkan maskot resmi SimpanIn dengan dialog interaktif.
-- Simulasi pemutaran Instagram Reel dan aksi simpan langsung.
-- Penjelasan alur tinjau simpanan (*Focus Mode*) dengan kartu warna-warni kontras tinggi.
-- Mockup layar kunci (*Lockscreen*) dengan izin notifikasi sistem riil.
-- **100% Free & Unlocked**: Tidak ada tier berbayar, paywall palsu, atau batasan kuota. Setelah onboarding selesai, database dibersihkan secara aman dengan koleksi sistem *"Belum Diurutkan"*.
-
-### 3. 🗂️ Pengorganisasian Manila Folder & Subkoleksi Tak Terbatas
-- Grid koleksi bergaya map manila (*Manila Folder Card*) dengan tab warna, badge "BARU", dan penanda folder "UTAMA".
-- Dukungan koleksi berjenjang (*nested subcollections*) tanpa batas menggunakan relasi `parentId`.
-- 16 palet warna pastel Neobrutalist dan 24 pilihan ikon koleksi yang ekspresif.
-- Aksi cepat tahan-lama (*Long Press Quick Action Sheet*) untuk Edit, Pindah, Bagikan, dan Hapus koleksi.
-
-### 4. 🎯 Mode Fokus (Segmented Swipe Review)
-- Antarmuka bertema gelap fokus (`#121212` / `#141414`) yang menghilangkan distraksi.
-- Tampilan kartu per kartu dengan bilah kemajuan tersegmentasi (*segmented progress bar*).
-- Tombol aksi *"Tandai Ditinjau"* yang memperbarui status baca dan menghitung statistik produktivitas.
-
-### 5. 🔔 Pengingat Simpanan Cerdas (System Notifications)
-- Terintegrasi penuh dengan `expo-notifications`.
-- Meminta izin notifikasi sistem secara transparan.
-- Penjadwalan pengingat otomatis jika terdapat tautan yang belum sempat ditinjau.
-- Fitur *"Kirim Notifikasi Uji Coba"* langsung di menu Pengaturan untuk memverifikasi fungsionalitas di perangkat fisik.
-
-### 6. 🔒 Arsitektur Local-First & Cadangan JSON Terbuka
-- Seluruh data disimpan di penyimpanan lokal perangkat melalui `AsyncStorage` dan di-hydrate seketika oleh `Zustand`.
-- **Nol Latensi**: Aplikasi terbuka instan tanpa menunggu sambungan server eksternal dan 100% berfungsi offline.
-- **Cadangan & Pemulihan**: Ekspor dan impor seluruh koleksi, tautan, dan pengaturan ke berkas format `JSON` standar menggunakan `expo-file-system`, `expo-sharing`, dan `expo-document-picker`.
-
-### 7. 🧪 Mode Demo Portofolio (One-Click Presentation Ready)
-- Disediakan tombol *"✨ Muat Data Sampel Demo"* di Beranda dan menu Pengaturan.
-- Memuat contoh koleksi realistis (*Resep Lezat*, *Ide Rumah & Interior*, *Rencana Liburan*) dan tautan konten kaya untuk keperluan presentasi, demo video, dan penilaian dosen/penguji.
+**SimpanIn** adalah pusat simpanan tautan (*all-in-one link hub*) berarsitektur **Local-First dengan Optional Cloud Sync**, dirancang dengan gaya visual **Neobrutalisme** yang taktil, dukungan **Mode Terang & Mode Gelap**, serta alur simpan dan tinjau yang cepat tanpa hambatan.
 
 ---
 
-## 🏗️ Arsitektur Teknis & Tech Stack
+## ✨ Fitur Utama
+
+### 1. 🚀 Native Share Target, Clipboard Auto-Detect & Simpan Cepat
+- **System Share Sheet Receiver (`expo-share-intent`)**: Terima tautan langsung dari aksi *Bagikan / Share* di aplikasi lain (Instagram, TikTok, Threads, X, YouTube, browser).
+- **Deteksi Papan Klip Otomatis**: Hook `useIncomingShare` memeriksa URL di clipboard secara aman (Android, iOS, dan Web Secure Context dengan penanganan izin Chrome/peramban) dan memunculkan banner simpan cepat di Beranda.
+- **Alur Tambah Link Baru (`SaveLinkSheet`)**:
+  - Ekstraksi metadata otomatis (`fetchUrlMetadata`) dengan pembersihan *tracking parameter*, dekode HTML/JSON-LD, dan pemulihan format paragraf caption media sosial.
+  - Kartu pratinjau terpadu dengan edit judul *inline*.
+  - Deteksi tautan duplikat kanonik (`findDuplicateItemByUrl`) dan deteksi tanggal tenggat otomatis dari teks tautan.
+  - *Progressive disclosure action pills*: `Sematkan`, `Tag`, `Catatan`, dan `Ingatkan`.
+
+### 2. 🗂️ Struktur Direktori Koleksi, Manila Card & Multi-Select
+- **Hierarki 2 Tingkat yang Jelas**: Koleksi utama (termasuk koleksi sistem **`Utama`**) dan subkoleksi 1 tingkat, dipilih lewat **`CollectionDirectoryPicker`** bergaya pohon direktori (`├─` / `└─`) dan *breadcrumb*.
+- **Manila Folder Card**: Kartu folder bergaya map manila dengan 16 pilihan warna Neobrutalist, 24 ikon, badge tautan baru, dan ringkasan subkoleksi.
+- **Layar Koleksi Modern**:
+  - Pencarian *in-folder*, chip filter cepat (`Semua`, `Baru`, `Disematkan`, `Tenggat`), sortir (`Terbaru`, `Terlama`, `Nama A–Z`), dan toggle **Grid / Daftar**.
+  - **Mode Pilih Banyak (*Multi-Select*)** untuk memindahkan koleksi, mengelola tag massal, atau menghapus beberapa tautan sekaligus.
+  - **Speed-Dial FAB (`HomeSpeedDialFab`)** yang seragam di Beranda dan halaman Koleksi untuk membuka Kalender atau menyimpan tautan baru.
+
+### 3. 📅 Kalender Arsip & Pengingat Tenggat Cerdas
+- **Preset Pengingat 1-Tap & Kalender Penuh**: Pasang pengingat lewat preset inline (`Besok`, `Akhir pekan`, `3 hari lagi`) atau pilih tanggal spesifik di `DeadlinePickerSheet` dengan opsi waktu notifikasi **`H-3`**, **`H-1`**, **`Hari H`**, maupun waktu kustom.
+- **Halaman Kalender & Tenggat (`app/calendar.tsx`)**: Kalender interaktif, badge pengingat mendesak pada FAB, dan daftar tautan per tanggal.
+- **Notifikasi Lokal OS (`expo-notifications`)**: Penjadwalan notifikasi tenggat dan pengingat tinjau santai otomatis, termasuk pembatalan dan penjadwalan ulang otomatis saat data diubah, disinkronkan, atau dipulihkan lewat *Undo*.
+
+### 4. 🎯 Mode Fokus (*Segmented Swipe Review*)
+- Antarmuka tinjau bebas distraksi dengan tumpukan kartu interaktif (*swipe kiri/kanan*), bilah progres tersegmentasi, tombol buka link cepat, serta perayaan konfeti + ringkasan sesi saat semua tautan selesai ditinjau.
+
+### 5. 🔍 Pencarian Global & Kartu Statistik "PUSTAKAMU"
+- Pencarian lintas judul, URL, deskripsi, catatan, dan tag di `app/search.tsx`.
+- Kartu ringkasan **PUSTAKAMU** dengan 4 tab interaktif (`Koleksi`, `Simpanan`, `Disematkan`, `Tag`) dan indikator tab bergeser animatif (*sliding indicator*).
+
+### 6. ☁️ Autentikasi, Isolasi Akun & Sinkronisasi Cloud Opsional (Supabase)
+- Tetap dapat dipakai **100% lokal tanpa akun**, atau login untuk menyinkronkan koleksi & tautan lintas perangkat (`supabaseSync.ts`, `cloudSyncCoordinator.ts`).
+- **Metode Auth (`app/auth.tsx`)**: Email + kata sandi (dengan verifikasi OTP & batas percobaan), **Lanjut dengan Google (OAuth via `expo-web-browser`)**, serta alur **Lupa Kata Sandi / Recovery**.
+- **Isolasi Workspace & Sinkronisasi Tangguh**:
+  - Pemisahan kepemilikan workspace lokal per akun & project (`resolveAuthWorkspaceAction`), serta pembersihan workspace lokal yang aman saat keluar akun.
+  - Sinkronisasi berbasis *timestamp* (`updatedAt`) dan *tombstone* penghapusan (`deletedCollections`, `deletedItems`) beserta antrean mutasi offline (`pendingSyncQueue`).
+  - Cache thumbnail lokal (`thumbnailCache.ts`) dan mirroring thumbnail CDN media sosial ke Supabase Storage (`thumbnailStorage.ts`).
+
+### 7. 💾 Cadangan JSON, Toast Undo, Aksesibilitas & Pemulihan Error
+- **Cadangan & Pemulihan (`backupManager.ts`, `backupMerge.ts`)**: Ekspor dan impor `.json` lintas Mobile & Web dengan pilihan mode **Gabung (*Merge*)** atau **Timpa (*Replace*)**.
+- **`NeoToast` Global**: Umpan balik instan non-blokir dengan aksi **Urungkan (*Undo*)** saat menghapus tautan/koleksi, ditambah berbagi tautan via Share Sheet OS (`Share.share`) maupun papan klip Web.
+- **`NeoErrorBoundary`**, dukungan **Mode Gelap (`darkMode`)**, atribut aksesibilitas (*screen reader* labels, roles, states), dan proteksi *font scaling*.
+
+---
+
+## 🏗️ Arsitektur & Tech Stack
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                       SimpanIn Mobile                       │
-├─────────────────────────────────────────────────────────────┤
-│  UI / UX Layer:                                             │
-│  - React Native (Paperless / Custom Neobrutalist Components) │
-│  - Expo Router v58 (File-Based Nested Navigation)           │
-│  - Lucide React Native Icons + Safe Area Context            │
-├─────────────────────────────────────────────────────────────┤
-│  State & Business Logic:                                    │
-│  - Zustand Store with persist middleware                    │
-│  - AsyncStorage (Local-First Offline Engine)                │
-│  - Metadata Parser (Smart Domain & Social Platform Scraper) │
-├─────────────────────────────────────────────────────────────┤
-│  Native Device Capabilities:                                │
-│  - expo-share-intent (System SEND intent receiver)          │
-│  - expo-clipboard (Foreground link auto-detector)           │
-│  - expo-notifications (Scheduling & instant test push)       │
-│  - expo-file-system & expo-sharing (JSON Backup Engine)     │
-│  - expo-haptics (Tactile tactile feedback)                  │
-└─────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                         SimpanIn (Expo SDK 58)                       │
+├──────────────────────────────────────────────────────────────────────┤
+│  UI & Navigation Layer                                               │
+│  - Expo Router (~58.0.34) · File-based routing & +api routes         │
+│  - Komponen Neobrutalist kustom, Reanimated / Animated, Gesture      │
+│  - QuickActionModalsHost, NeoToast, NeoErrorBoundary, Theme Light/Dark│
+├──────────────────────────────────────────────────────────────────────┤
+│  State, Persistence & Domain Logic                                   │
+│  - Zustand v5 (useSimpanInStore, useToastStore) + AsyncStorage       │
+│  - demoSeedData & storePersistence (self-healing rehydration)        │
+│  - Modular utils: urlUtils, textCleaners, metadataParser,            │
+│    collectionHierarchy, deadlineNumberDetector, syncMerge, backupMerge│
+├──────────────────────────────────────────────────────────────────────┤
+│  Cloud, Backend Routes & Native Device Integrations                  │
+│  - Supabase Auth + PostgreSQL + Storage (opsional, sync queue)       │
+│  - Expo Router API routes (/api/metadata, /api/thumbnail + SSRF guard)│
+│  - Share Intent, Clipboard, Notifications, FileSystem, WebBrowser     │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-| Komponen | Teknologi | Keterangan |
-| :--- | :--- | :--- |
-| **Framework** | Expo SDK 58 / React Native 0.81 | Platform stabil, modern, dan performa tinggi |
-| **Routing** | Expo Router (v58) | Navigasi deklaratif berbasis struktur berkas |
-| **Language** | TypeScript (Strict mode) | Type-safety penuh dengan 0 error kompilasi |
-| **State Management** | Zustand (v5) + AsyncStorage | State reaktif lokal tanpa *boilerplate* rumit |
-| **Desain Grafis** | Neobrutalism Design System | Border tebal 2px, bayangan keras, pastel retro |
-| **Integrasi Sistem** | `expo-notifications`, `expo-share-intent` | Fitur native Android & iOS |
+| Komponen | Teknologi / Versi |
+| :--- | :--- |
+| **Framework** | Expo `~58.1.1` / React Native `0.88.1` / React `19.3.0` |
+| **Routing & API** | `expo-router ~58.0.34` (`apiRoutes: true`) |
+| **Bahasa** | TypeScript `~6.0.3` (`strict` mode) |
+| **State & Storage** | Zustand `^5.1.0` + `@react-native-async-storage/async-storage 2.2.0` |
+| **Backend / Auth Opsional** | `@supabase/supabase-js ^2.119.2`, `expo-web-browser ~58.1.0` |
+| **Native Capabilities** | `expo-share-intent`, `expo-clipboard`, `expo-notifications`, `expo-file-system`, `expo-document-picker`, `expo-sharing`, `expo-haptics`, `react-native-gesture-handler`, `react-native-reanimated` |
+| **Testing** | TypeScript compiler (`tsconfig.test.json`) + Node built-in test runner (`node --test`) |
 
 ---
 
 ## 📁 Struktur Direktori
 
-```
+```text
 PBP-Final-Project/
 ├── app/
-│   ├── _layout.tsx                 # Root layout, Stack Router & Status Bar
-│   ├── index.tsx                   # Inisialisasi awal & pengarah Onboarding
-│   ├── onboarding.tsx              # 8-Langkah Onboarding Interaktif (Figma-faithful)
-│   ├── home.tsx                    # Beranda (Manila Grid, Recent Saves, Quick Save)
-│   ├── search.tsx                  # Pustakamu & Pencarian Global Multi-Kategori
-│   ├── focus.tsx                   # Mode Fokus Tinjau Tautan Bertahap
+│   ├── _layout.tsx                     # Root Stack, Theme wrapper, NeoToast, & ErrorBoundary
+│   ├── index.tsx                       # Splash screen, OAuth/Recovery & rute awal
+│   ├── onboarding.tsx                  # Tur onboarding interaktif 8 langkah
+│   ├── auth.tsx                        # Masuk, Daftar OTP, Google OAuth & Reset Sandi
+│   ├── home.tsx                        # Beranda (Manila Grid, Clipboard Banner, Quick Save)
+│   ├── search.tsx                      # PUSTAKAMU & Pencarian Global
+│   ├── focus.tsx                       # Mode Fokus (Swipe Deck & Konfeti Selesai)
+│   ├── calendar.tsx                    # Kalender Arsip & Pengingat Tenggat
+│   ├── api/
+│   │   ├── metadata+api.ts             # Server endpoint ekstraksi metadata tautan
+│   │   └── thumbnail+api.ts            # Server proxy gambar thumbnail + SSRF guard
 │   ├── collection/
-│   │   └── [id].tsx                # Detail Koleksi, Subkoleksi & Filter Tag
+│   │   └── [id].tsx                    # Detail Koleksi, Filter, Grid/List, & Multi-Select
 │   ├── link/
-│   │   └── [id].tsx                # Detail Tautan, Inline Editor, & Metadata
+│   │   └── [id].tsx                    # Detail Tautan, Editor Inline, Tag, & Tenggat
 │   └── settings/
-│       ├── index.tsx               # Pengaturan Utama, Statistik & Portofolio
-│       ├── cloud-sync.tsx          # Penjelasan Arsitektur Local-First & Sync
-│       ├── backup.tsx              # Cadangan & Pemulihan format JSON
-│       └── guide.tsx               # Panduan Interaktif Bagikan Link
+│       ├── index.tsx                   # Pengaturan Umum, Akun, Tema, Demo & Reset
+│       ├── cloud-sync.tsx              # Status & Kontrol Sinkronisasi Cloud
+│       ├── backup.tsx                  # Ekspor & Impor Cadangan JSON
+│       └── guide.tsx                   # Panduan Interaktif Simpan Tautan
 ├── src/
 │   ├── components/
-│   │   ├── ui/                     # Komponen Neobrutalist (NeoCard, ManilaFolder, Mascot)
-│   │   └── sheets/                 # Lembar Modal Bawah (SaveLink, Form, TitleEditor)
+│   │   ├── calendar/                   # Komponen Kalender & Media Arsip
+│   │   ├── collection/                 # Empty state & menu koleksi
+│   │   ├── home/                       # Clipboard Banner & HomeSpeedDialFab
+│   │   ├── link/                       # Grid aksi tautan & seksi tenggat
+│   │   ├── onboarding/                 # Langkah demo, fokus & ilustrasi onboarding
+│   │   ├── shared/                     # QuickActionModalsHost (modal bersama antar layar)
+│   │   ├── sheets/                     # SaveLinkSheet, CollectionDirectoryPicker, dll.
+│   │   └── ui/                         # Komponen Neobrutalist (NeoCard, NeoToast, ErrorBoundary, dll.)
 │   ├── constants/
-│   │   └── theme.ts                # Token warna, 16 warna koleksi, 24 ikon
+│   │   └── theme.ts                    # Token Light/Dark, 16 warna, 24 ikon, Web reset
 │   ├── hooks/
-│   │   └── useIncomingShare.ts     # Hook Native Share Intent & Clipboard Auto-Detection
+│   │   └── useIncomingShare.ts         # Listener Share Intent & Clipboard
+│   ├── lib/
+│   │   └── supabase.ts                 # Inisialisasi client Supabase (SSR-safe)
+│   ├── services/
+│   │   ├── cloudSyncCoordinator.ts     # Lifecycle sync, queue retry, & thumbnail mirroring
+│   │   ├── supabaseSync.ts             # Auth, OAuth, recovery & CRUD Supabase
+│   │   └── thumbnailStorage.ts         # Upload/mirroring thumbnail ke Supabase Storage
 │   ├── store/
-│   │   └── useSimpanInStore.ts     # Zustand Store (CRUD Koleksi, Tautan, Demo Data)
+│   │   ├── demoSeedData.ts             # Data sampel mode demo
+│   │   ├── storePersistence.ts         # Adapter AsyncStorage & sanitasi rehidrasi
+│   │   ├── useSimpanInStore.ts         # Store utama koleksi, tautan, & antrean sync
+│   │   └── useToastStore.ts            # State global NeoToast
 │   ├── types/
-│   │   └── models.ts               # Tipe data TypeScript (Collection, SavedItem, dll.)
+│   │   └── models.ts                   # Interface TypeScript inti
 │   └── utils/
-│       ├── backupManager.ts        # Ekspor/Impor berkas JSON lintas platform
-│       ├── metadataParser.ts       # Ekstraksi URL, domain, dan pratinjau sosial
-│       ├── notificationManager.ts  # Izin dan penjadwalan notifikasi pengingat
-│       └── navigation.ts           # Helper navigasi aman
-├── assets/                         # Ikon aplikasi, logo, dan maskot SimpanIn
-├── app.json                        # Konfigurasi Expo & Android Intent Filters
-└── package.json                    # Dependensi proyek & scripts
+│       ├── __tests__/                  # 8 suite unit test (98 test)
+│       ├── backupManager.ts            # Ekspor & picker file cadangan
+│       ├── backupMerge.ts              # Logika merge/replace cadangan JSON
+│       ├── collectionHierarchy.ts      # Validasi 2-level & pembuat tree direktori
+│       ├── deadlineNumberDetector.ts   # Deteksi tanggal cerdas & preset pengingat cepat
+│       ├── errors.ts                   # Helper pembacaan error unknown secara aman
+│       ├── feedbackActions.ts          # Hapus dengan Undo toast & penjadwalan ulang notif
+│       ├── linkActions.ts              # Share Sheet native & pembuka tautan eksternal
+│       ├── metadataParser.ts           # Fetcher metadata jaringan & barrel export
+│       ├── navigation.ts               # Helper safeBack ber-type aman
+│       ├── notificationManager.ts      # Wrapper expo-notifications
+│       ├── reminderPlanner.ts          # Perencana jadwal notifikasi tenggat mendatang
+│       ├── syncMerge.ts                # Merge tombstone, auth workspace action, recovery URL
+│       ├── textCleaners.ts             # Dekoder HTML, social wrapper, & formatter caption
+│       ├── thumbnailCache.ts           # Cache gambar lokal di perangkat
+│       ├── thumbnailUrl.ts             # Hashing key & validasi domain CDN volatile
+│       └── urlUtils.ts                 # Normalisasi URL, deteksi platform, & guard SSRF
+├── supabase/
+│   └── schema.sql                      # Skema tabel collections, saved_items, & storage policy
+├── assets/                             # Ikon aplikasi, maskot, & gambar onboarding
+├── .env.example                        # Template environment Supabase
+├── app.json                            # Konfigurasi Expo & Android Intent Filters
+├── tsconfig.json                       # Konfigurasi TypeScript utama
+├── tsconfig.test.json                  # Konfigurasi kompilasi unit test
+└── package.json                        # Dependensi & npm scripts
 ```
 
 ---
@@ -138,90 +181,68 @@ PBP-Final-Project/
 ## 🚀 Panduan Menjalankan Aplikasi
 
 ### 1. Prasyarat
-- Pasang [Node.js](https://nodejs.org/) (disarankan v20 LTS atau v22).
-- Ponsel pintar Android/iOS dengan aplikasi **Expo Go** terpasang dari Play Store / App Store, atau browser web (Google Chrome / Brave).
+- [Node.js](https://nodejs.org/) v20 LTS atau v22+.
+- Aplikasi **Expo Go** (atau development build Android/iOS) dan/atau browser modern untuk menjalankan target Web.
 
 ### 2. Instalasi Dependensi
 ```bash
 npm install
 ```
 
-### 3. Menjalankan di Expo Go (Perangkat Fisik)
-```bash
-npx expo start
-```
-Pindai QR code yang tampil di terminal menggunakan kamera ponsel (iOS) atau aplikasi **Expo Go** (Android).
+### 3. Konfigurasi Cloud Sync (Opsional)
+Aplikasi tetap berjalan penuh secara **lokal (offline-first)** tanpa konfigurasi `.env`. Jika ingin mengaktifkan fitur **Akun, Google OAuth, dan Cloud Sync Supabase**:
+1. Salin `.env.example` menjadi `.env`:
+   ```env
+   EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon-key-anda>
+   ```
+2. Jalankan skrip SQL di [supabase/schema.sql](supabase/schema.sql) pada **SQL Editor** di dashboard Supabase Anda.
 
-### 4. Menjalankan di Browser Web
+### 4. Menjalankan Aplikasi
 ```bash
+# Development server (Android / iOS / Web menu)
+npm start
+
+# Langsung ke target tertentu
+npm run android
+npm run ios
 npm run web
-# atau
-npx expo start --web
 ```
-Aplikasi akan langsung berjalan di browser pada `http://localhost:8081`.
 
-### 5. Pemeriksaan Kualitas & TypeScript
+---
+
+## 🧪 Pengujian & Pemeriksaan Kualitas
+
 ```bash
+# Menjalankan seluruh unit test (8 suite / 98 test)
+npm test
+
+# Pemeriksaan tipe TypeScript ketat lintas seluruh proyek
 npx tsc --noEmit
 ```
-*Hasil: 0 errors — Type safety terjamin secara penuh.*
+
+Cakupan unit test di `src/utils/__tests__/` meliputi:
+- `backupMerge.test.ts` — parsing JSON cadangan, strategi *Merge* vs *Replace*, tombstone, dan pembersihan ID notifikasi asing.
+- `collectionHierarchy.test.ts` — validasi parent 2 tingkat, proteksi siklus, *breadcrumb*, dan pengurutan pohon direktori koleksi.
+- `deadlineNumberDetector.test.ts` — deteksi tanggal dari teks bahasa Indonesia/angka, status tenggat, perhitungan pengingat, dan preset cepat.
+- `errors.test.ts` — ekstraksi aman pesan & kode error bertipe `unknown`.
+- `metadataParser.test.ts` — ekstraksi URL, deteksi platform, dekode entitas, kanonikalisasi duplikat, dan proteksi SSRF (IPv4/IPv6/numeric IP).
+- `reminderPlanner.test.ts` — pemilihan pengingat mendatang yang perlu dijadwalkan ulang.
+- `syncMerge.test.ts` — resolusi konflik `updatedAt` & tombstone, aturan *cooldown* sinkronisasi, isolasi workspace per akun, serta parsing URL recovery.
+- `thumbnailUrl.test.ts` — hashing kunci cache, pemetaan MIME/ekstensi, dan deteksi CDN *volatile*.
 
 ---
 
-## 📱 Skenario Demo untuk Presentasi & Portofolio
+## 📱 Skenario Demo Presentasi
 
-1. **Tur Awal (Onboarding)**:
-   - Buka aplikasi pertama kali.
-   - Ikuti tur 8 langkah, coba simulasi simpan Reel Instagram, jelajahi kartu interaktif, izinkan notifikasi, dan masuk ke Beranda.
-2. **Eksplorasi dengan Data Sampel**:
-   - Di Beranda, ketuk tombol kuning *"✨ Muat Data Sampel Demo"*.
-   - Amati bagaimana 3 koleksi (*Resep Lezat*, *Ide Rumah*, *Rencana Liburan*) dan tautan kaya termuat seketika.
-3. **Menguji Mode Fokus**:
-   - Ketuk banner hijau *"X simpanan baru menunggu — Tinjau sekarang"*.
-   - Geser kartu inspirasi satu per satu, baca catatan, dan ketuk *"Tandai Ditinjau"*.
-4. **Menguji Simpan Cepat & Papan Klip**:
-   - Salin tautan apa pun dari browser atau chat (contoh: `https://vt.tiktok.com/ZS...`).
-   - Buka SimpanIn: Banner *"TAUTAN DARI TIKTOK TERDETEKSI"* akan muncul secara otomatis.
-   - Ketuk *"Simpan ke Koleksi →"*, pilih folder, dan simpan.
-5. **Menguji Notifikasi**:
-   - Buka *Pengaturan* (ikon gerigi di kiri atas beranda).
-   - Pastikan saklar *Pengingat Simpanan* aktif, lalu ketuk *"⚡ Kirim Notifikasi Uji Coba"*. Notifikasi lokal akan langsung muncul di *notification tray* ponsel Anda.
-6. **Menguji Cadangan JSON**:
-   - Masuk ke *Pengaturan → Cadangan & Pemulihan*.
-   - Ketuk *"Ekspor Cadangan Sekarang"* untuk membagikan/menyimpan berkas `.json`.
-   - Coba tombol *"Pulihkan dari Berkas Cadangan"* untuk memverifikasi proses impor.
+1. **Onboarding 8 Langkah**: Jelajahi tur interaktif SimpanIn hingga masuk ke Beranda.
+2. **Muat Data Demo**: Buka *Pengaturan → Muat Data Sampel Demo* (atau tombol di Beranda) untuk mengisi koleksi contoh beserta tautan bertenggat dan subkoleksi.
+3. **Tambah Link & Struktur Direktori**: Ketuk tombol **`+`** → **Simpan Tautan**, tempel URL, amati pratinjau otomatis + deteksi tanggal, pilih koleksi utama/subkoleksi dari daftar pohon direktori, lalu coba action pill `Sematkan`, `Tag`, `Catatan`, dan `Ingatkan` (`Besok` / `Akhir pekan`).
+4. **Koleksi & Multi-Select**: Buka salah satu koleksi, coba chip filter cepat, toggle Grid/Daftar, serta mode **Pilih** untuk pindah koleksi atau edit tag massal, lalu hapus salah satu item dan uji tombol **Urungkan** pada `NeoToast`.
+5. **Mode Fokus & Kalender**: Buka **Mode Fokus** dari banner Beranda atau menu koleksi untuk menggeser kartu satu per satu hingga layar perayaan, lalu cek jadwal tenggat di **Kalender & Tenggat**.
+6. **Cadangan & Cloud Sync**: Uji ekspor/impor `.json` di *Pengaturan → Cadangan & Pemulihan*, atau login menggunakan Email/Google di *Pengaturan → Akun / Sinkronisasi Cloud*.
 
 ---
 
-## 🎓 Pertanyaan Kritis Ujian / Evaluasi (Academic Defense Q&A)
-
-<details>
-<summary><b>1. Mengapa memilih arsitektur Local-First alih-alih Full-Cloud Database?</b></summary>
-<br>
-Aplikasi bookmark mobile sering digunakan saat pengguna sedang bermobilitas (misalnya di transportasi umum atau tempat dengan sinyal minim). Dengan Local-First (AsyncStorage + Zustand):
-1. Kecepatan baca/tulis adalah 0 ms (tanpa jeda loading server).
-2. Menjamin privasi mutlak pengguna karena riwayat tautan pribadi tidak disimpan di server pihak ketiga.
-3. Memberikan kedaulatan data melalui fitur ekspor/impor JSON terbuka.
-</details>
-
-<details>
-<summary><b>2. Bagaimana cara kerja integrasi simpan tautan langsung dari Instagram/TikTok?</b></summary>
-<br>
-SimpanIn mengimplementasikan dua jalur saling melengkapi:
-1. <b>Native Android Intent Filters (<code>android.intent.action.SEND</code>)</b> yang dikonfigurasi pada <code>app.json</code> dan di-handle oleh modul <code>expo-share-intent</code>.
-2. <b>Foreground Clipboard Auto-Detection</b> melalui hook <code>useIncomingShare</code> yang mendeteksi perubahan state aplikasi saat kembali aktif (<i>active foreground</i>) dan memvalidasi URL menggunakan <code>metadataParser</code>.
-3. Setelah penyimpanan selesai, <code>BackHandler.exitApp()</code> meminimalkan SimpanIn sehingga pengguna langsung kembali ke aplikasi asal.
-</details>
-
-<details>
-<summary><b>3. Mengapa memilih gaya desain Neobrutalisme?</b></summary>
-<br>
-Neobrutalisme memadukan border hitam tegas (2px), bayangan offset tanpa blur (hard flat shadow), serta warna pastel berdaya kontras tinggi. Gaya ini dipilih karena memberikan hierarki visual yang sangat jelas (*high affordance*), membuat tombol dan kartu folder map manila terasa nyata dan taktil (*tactile digital feel*), serta membedakan SimpanIn dari aplikasi bookmark konvensional yang monoton.
-</details>
-
----
-
-## 👨‍💻 Pengembang & Hak Cipta
-- **Proyek**: Final Project Pemrograman Berbasis Platform (PBP)
-- **Status**: Production Ready & Open Portfolio
-- **Lisensi**: MIT License
+## 👨‍💻 Lisensi
+Proyek Akhir Pemrograman Berbasis Platform (PBP) — **MIT License**.
