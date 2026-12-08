@@ -20,7 +20,6 @@ import {
   RotateCcw,
   Sun,
   Moon,
-  Type,
   FolderTree,
   Bookmark,
   CheckCircle,
@@ -58,8 +57,6 @@ export default function SettingsMainScreen() {
 
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const setDarkMode = useSimpanInStore((state) => state.setDarkMode);
-  const homeTitle = useSimpanInStore((state) => state.settings.homeTitle);
-  const setHomeTitle = useSimpanInStore((state) => state.setHomeTitle);
   const cloudSyncEnabled = useSimpanInStore(
     (state) => state.settings.cloudSyncEnabled
   );
@@ -84,9 +81,12 @@ export default function SettingsMainScreen() {
     (state) => state.loadSampleDemoData
   );
 
+  const isDevEnvironment = typeof __DEV__ !== "undefined" && __DEV__;
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [devToolsUnlocked, setDevToolsUnlocked] = useState(isDevEnvironment);
+  const [versionTapCount, setVersionTapCount] = useState(0);
   const [accountUser, setAccountUser] = useState<SupabaseUserInfo | null>(null);
   const [isCheckingAccount, setIsCheckingAccount] = useState(true);
   const pendingSyncQueue = useSimpanInStore((state) => state.pendingSyncQueue);
@@ -104,7 +104,25 @@ export default function SettingsMainScreen() {
         .finally(() => {
           if (active) setIsCheckingAccount(false);
         });
-      return () => {
+      const handleVersionTap = () => {
+    if (devToolsUnlocked) return;
+    const nextCount = versionTapCount + 1;
+    if (nextCount >= 5) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setDevToolsUnlocked(true);
+      setVersionTapCount(0);
+      showNeoToast({
+        message: "Mode Pengembang & Data Contoh diaktifkan",
+        tone: "info",
+        durationMs: 2600,
+      });
+    } else {
+      Haptics.selectionAsync();
+      setVersionTapCount(nextCount);
+    }
+  };
+
+  return () => {
         active = false;
       };
     }, [])
@@ -185,6 +203,24 @@ export default function SettingsMainScreen() {
       tone: "success",
       durationMs: 3200,
     });
+  };
+
+  const handleVersionTap = () => {
+    if (devToolsUnlocked) return;
+    const nextCount = versionTapCount + 1;
+    if (nextCount >= 5) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setDevToolsUnlocked(true);
+      setVersionTapCount(0);
+      showNeoToast({
+        message: "Mode Pengembang & Data Contoh diaktifkan",
+        tone: "info",
+        durationMs: 2600,
+      });
+    } else {
+      Haptics.selectionAsync();
+      setVersionTapCount(nextCount);
+    }
   };
 
   return (
@@ -585,38 +621,11 @@ export default function SettingsMainScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Maintenance / Danger Zone */}
+        {/* Data Management */}
         <View style={styles.section}>
           <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            DATA & PENGUJIAN
+            MANAJEMEN DATA
           </Text>
-
-          {/* Load Sample Demo Data */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              Haptics.selectionAsync();
-              setShowDemoConfirm(true);
-            }}
-            style={styles.touchableCard}
-          >
-            <NeoCard color={theme.card} style={styles.settingRowCard}>
-              <View style={styles.rowLeft}>
-                <View style={[styles.iconBox, { backgroundColor: "#FFE7A3" }]}>
-                  <Sparkles size={20} color="#000000" />
-                </View>
-                <View style={styles.rowTextCol}>
-                  <Text style={[styles.rowTitle, { color: theme.text }]}>
-                    Muat Data Contoh
-                  </Text>
-                  <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                    Isi contoh koleksi & link untuk dicoba
-                  </Text>
-                </View>
-              </View>
-              <ChevronRight size={18} color={theme.textMuted} />
-            </NeoCard>
-          </TouchableOpacity>
 
           <TouchableOpacity
             activeOpacity={0.85}
@@ -648,6 +657,41 @@ export default function SettingsMainScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Developer & Demo Tools (__DEV__ or 5x version tap) */}
+        {devToolsUnlocked && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
+              PENGEMBANG & DEMO
+            </Text>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setShowDemoConfirm(true);
+              }}
+              style={styles.touchableCard}
+            >
+              <NeoCard color={theme.card} style={styles.settingRowCard}>
+                <View style={styles.rowLeft}>
+                  <View style={[styles.iconBox, { backgroundColor: "#FFE7A3" }]}>
+                    <Sparkles size={20} color="#000000" />
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text style={[styles.rowTitle, { color: theme.text }]}>
+                      Muat Data Contoh
+                    </Text>
+                    <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
+                      Isi koleksi & link contoh untuk pengujian
+                    </Text>
+                  </View>
+                </View>
+                <ChevronRight size={18} color={theme.textMuted} />
+              </NeoCard>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Footer Brand */}
         <View style={styles.footerContainer}>
           <SimpanInMascot size={64} />
@@ -655,9 +699,16 @@ export default function SettingsMainScreen() {
           <Text style={[styles.appTagline, { color: theme.textMuted }]}>
             Simpan sekali. Temukan kapan saja.
           </Text>
-          <Text style={[styles.versionLabel, { color: theme.textSecondary }]}>
-            Versi 2.0.0 (Local-First Architecture)
-          </Text>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={handleVersionTap}
+            accessibilityRole="button"
+            accessibilityLabel="Versi aplikasi SimpanIn 2.0.0"
+          >
+            <Text style={[styles.versionLabel, { color: theme.textSecondary }]}>
+              Versi 2.0.0 (Local-First Architecture)
+            </Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
       </ScreenEntrance>

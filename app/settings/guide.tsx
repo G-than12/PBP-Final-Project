@@ -15,14 +15,11 @@ import {
   Copy,
   FolderPlus,
   Compass,
-  CheckCircle2,
-  ExternalLink,
 } from "lucide-react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
-import { PlatformLogo } from "../../src/components/ui/PlatformLogo";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
@@ -61,29 +58,6 @@ const TUTORIAL_STEPS = [
     description:
       "Taruh di koleksi tujuan atau subkoleksi, lalu kembali ke aplikasi asal dalam satu ketukan.",
     icon: FolderPlus,
-  },
-];
-
-const PLATFORMS = [
-  {
-    name: "Instagram",
-    color: "#E1306C",
-    tip: "Sangat cocok untuk Reels resep makanan, tips olahraga, dan inspirasi outfit.",
-  },
-  {
-    name: "TikTok",
-    color: "#000000",
-    tip: "Simpan video tutorial memasak, lifehacks, dan rekomendasi tempat wisata.",
-  },
-  {
-    name: "Pinterest",
-    color: "#BD081C",
-    tip: "Kumpulkan moodboard desain interior rumah, arsitektur, dan referensi seni.",
-  },
-  {
-    name: "Web & Artikel",
-    color: "#2563EB",
-    tip: "Simpan artikel berita, jurnal akademik, dan dokumentasi koding untuk dibaca nanti.",
   },
 ];
 
@@ -198,31 +172,6 @@ export default function GuideScreen() {
               </NeoButton>
             </View>
           </NeoCard>
-        </View>
-
-        {/* Tips per Platform */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            COCOK UNTUK
-          </Text>
-
-          {PLATFORMS.map((p) => (
-            <NeoCard
-              key={p.name}
-              color={theme.cardSecondary}
-              style={styles.platformCard}
-            >
-              <View style={styles.platformHeader}>
-                <PlatformLogo platform={p.name} size={22} />
-                <Text style={[styles.platformName, { color: theme.text }]}>
-                  {p.name}
-                </Text>
-              </View>
-              <Text style={[styles.platformTip, { color: theme.textMuted }]}>
-                {p.tip}
-              </Text>
-            </NeoCard>
-          ))}
         </View>
       </ScrollView>
       </ScreenEntrance>
@@ -363,23 +312,5 @@ const styles = StyleSheet.create({
   },
   simBtnWrapper: {
     marginTop: 14,
-  },
-  platformCard: {
-    padding: 14,
-    marginBottom: 8,
-  },
-  platformHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 4,
-  },
-  platformName: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  platformTip: {
-    fontSize: 12,
-    lineHeight: 16,
   },
 });
