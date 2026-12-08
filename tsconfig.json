@@ -16,6 +16,6 @@
     "node_modules",
     "Build SimpanIn Bookmark App",
     ".test-dist",
-    "src/utils/__tests__"
+    "src/**/__tests__"
   ]
 }
