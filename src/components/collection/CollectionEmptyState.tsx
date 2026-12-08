@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Search, BookmarkPlus, BookOpen, Plus } from "lucide-react-native";
+import { Search, BookmarkPlus, BookOpen } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 
 interface CollectionEmptyStateProps {
@@ -11,7 +11,6 @@ interface CollectionEmptyStateProps {
   onClearSearch: () => void;
   onResetFilter: () => void;
   onOpenGuide: () => void;
-  onAddLink?: () => void;
 }
 
 export function CollectionEmptyState({
@@ -21,7 +20,6 @@ export function CollectionEmptyState({
   onClearSearch,
   onResetFilter,
   onOpenGuide,
-  onAddLink,
 }: CollectionEmptyStateProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
   const hasQuery = Boolean(searchQuery.trim());
@@ -44,7 +42,7 @@ export function CollectionEmptyState({
     ? "Semua tautan di folder ini sudah selesai ditinjau."
     : filterType === "deadline"
     ? "Tautan yang memiliki deadline atau pengingat akan muncul di sini."
-    : "Folder ini masih kosong. Simpan tautan pertamamu atau bagikan langsung dari aplikasi lain.";
+    : "Folder ini masih kosong. Ketuk tombol + di kanan bawah atau bagikan tautan langsung dari aplikasi lain.";
 
   return (
     <View
@@ -117,20 +115,6 @@ export function CollectionEmptyState({
         </TouchableOpacity>
       ) : (
         <View style={styles.emptyCtaRow}>
-          {onAddLink ? (
-            <TouchableOpacity
-              style={styles.emptyPrimaryBtn}
-              onPress={() => {
-                Haptics.selectionAsync();
-                onAddLink();
-              }}
-              activeOpacity={0.85}
-            >
-              <Plus size={15} color="#000000" strokeWidth={3} />
-              <Text style={styles.emptyPrimaryBtnText}>Simpan Link</Text>
-            </TouchableOpacity>
-          ) : null}
-
           <TouchableOpacity
             style={[
               styles.emptyGuideBtn,
@@ -144,6 +128,8 @@ export function CollectionEmptyState({
               onOpenGuide();
             }}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Buka panduan simpan tautan"
           >
             <BookOpen size={15} color={theme.text} strokeWidth={2.4} />
             <Text style={[styles.emptyGuideBtnText, { color: theme.text }]}>
@@ -205,27 +191,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "center",
     gap: 10,
-  },
-  emptyPrimaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#F7CB54",
-    borderWidth: 2,
-    borderColor: "#000000",
-    borderRadius: 8,
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  emptyPrimaryBtnText: {
-    fontSize: 12,
-    fontWeight: "900",
-    color: "#000000",
   },
   emptyGuideBtn: {
     flexDirection: "row",

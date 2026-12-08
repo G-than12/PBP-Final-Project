@@ -75,6 +75,8 @@ export const THEME_DARK = {
   radiusXs: 8,
 };
 
+export type ThemePalette = typeof THEME_LIGHT;
+
 export const FOLDER_COLORS = [
   "#F7CB54", // 1. Yellow (Default SimpanIn)
   "#FF8C79", // 2. Coral
