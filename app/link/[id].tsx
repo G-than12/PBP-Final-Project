@@ -47,6 +47,7 @@ import {
 } from "../../src/utils/notificationManager";
 import { safeBack } from "../../src/utils/navigation";
 import { showNeoToast } from "../../src/store/useToastStore";
+import { useDebouncedNoteEditor } from "../../src/hooks/useDebouncedNoteEditor";
 import {
   notifyTogglePinToast,
   performDeleteLinkWithUndo,
@@ -93,6 +94,18 @@ export default function LinkDetailScreen() {
   const currentItem = useMemo(() => {
     return items.find((i) => i.id === id);
   }, [items, id]);
+
+  const {
+    noteText,
+    handleChangeNote,
+    flushPendingNote,
+    cancelPendingNote,
+  } = useDebouncedNoteEditor({
+    itemId: currentItem?.id,
+    storedNotes: currentItem?.notes ?? "",
+    onCommit: (targetId, notes) => updateLink(targetId, { notes }),
+    delayMs: 450,
+  });
 
   const deadlineStatus = useMemo(() => {
     if (!currentItem?.deadline) return null;
@@ -232,11 +245,17 @@ export default function LinkDetailScreen() {
 
   const handleShare = () => {
     Haptics.selectionAsync();
-    void shareLinkItem(currentItem);
+    flushPendingNote();
+    const itemToShare =
+      noteText !== currentItem.notes
+        ? { ...currentItem, notes: noteText }
+        : currentItem;
+    void shareLinkItem(itemToShare);
   };
 
   const handleDelete = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    cancelPendingNote();
     performDeleteLinkWithUndo(currentItem);
     safeBack(router, "/home");
   };
@@ -348,6 +367,7 @@ export default function LinkDetailScreen() {
             ]}
             onPress={() => {
               Haptics.selectionAsync();
+              flushPendingNote();
               safeBack(router, "/home");
             }}
             accessibilityLabel="Kembali"
@@ -647,8 +667,9 @@ export default function LinkDetailScreen() {
               numberOfLines={4}
               placeholder="Ketuk untuk menambahkan catatan pribadi..."
               placeholderTextColor={theme.textMuted}
-              value={currentItem.notes}
-              onChangeText={(txt) => updateLink(currentItem.id, { notes: txt })}
+              value={noteText}
+              onChangeText={handleChangeNote}
+              onBlur={flushPendingNote}
             />
           </View>
         </View>

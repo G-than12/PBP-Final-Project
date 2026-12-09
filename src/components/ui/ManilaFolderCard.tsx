@@ -13,18 +13,18 @@ export interface FolderLayoutRect {
   height: number;
 }
 
-interface ManilaFolderCardProps {
+export interface ManilaFolderCardProps {
   collection: Collection;
   itemCount: number;
   subcollectionCount?: number;
   showSubcollectionCount?: boolean;
   freshCount?: number;
   isMain?: boolean;
-  onPress: () => void;
-  onLongPress?: (rect: FolderLayoutRect) => void;
+  onPress: (collection: Collection) => void;
+  onLongPress?: (rect: FolderLayoutRect, collection: Collection) => void;
 }
 
-export function ManilaFolderCard({
+export const ManilaFolderCard = React.memo(function ManilaFolderCard({
   collection,
   itemCount,
   subcollectionCount = 0,
@@ -39,47 +39,47 @@ export function ManilaFolderCard({
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
-  const handlePressIn = () => {
+  const handlePressIn = React.useCallback(() => {
     Animated.spring(scaleAnim, {
       toValue: 0.94,
       useNativeDriver: true,
       tension: 120,
       friction: 6,
     }).start();
-  };
+  }, [scaleAnim]);
 
-  const handlePressOut = () => {
+  const handlePressOut = React.useCallback(() => {
     Animated.spring(scaleAnim, {
       toValue: 1,
       useNativeDriver: true,
       tension: 80,
       friction: 6,
     }).start();
-  };
+  }, [scaleAnim]);
 
-  const handlePress = () => {
+  const handlePress = React.useCallback(() => {
     Haptics.selectionAsync();
-    onPress();
-  };
+    onPress(collection);
+  }, [onPress, collection]);
 
-  const handleLongPress = () => {
+  const handleLongPress = React.useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (onLongPress) {
       if (cardRef.current?.measureInWindow) {
         cardRef.current.measureInWindow(
           (x: number, y: number, width: number, height: number) => {
             if (width > 0 && height > 0) {
-              onLongPress({ x, y, width, height });
+              onLongPress({ x, y, width, height }, collection);
             } else {
-              onLongPress({ x: 0, y: 0, width: 0, height: 0 });
+              onLongPress({ x: 0, y: 0, width: 0, height: 0 }, collection);
             }
           }
         );
       } else {
-        onLongPress({ x: 0, y: 0, width: 0, height: 0 });
+        onLongPress({ x: 0, y: 0, width: 0, height: 0 }, collection);
       }
     }
-  };
+  }, [onLongPress, collection]);
 
   const folderColor = collection.color || "#F7CB54";
   const borderColor = isDark ? "#4A4640" : "#000000";
@@ -173,7 +173,7 @@ export function ManilaFolderCard({
       </Pressable>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   folderCard: {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -18,23 +18,95 @@ import { Search, X, ChevronRight, ChevronLeft, Pin, Folder, Bookmark, Tag, Clock
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { Collection, SavedItem } from "../src/types/models";
 import { useDebouncedValue } from "../src/hooks/useDebouncedValue";
+import { useCollectionStats } from "../src/hooks/useCollectionStats";
 import { THEME_LIGHT, THEME_DARK, WEB_INPUT_RESET } from "../src/constants/theme";
 import { AppIcon } from "../src/components/ui/AppIcon";
-import { FigmaItemCard } from "../src/components/ui/FigmaItemCard";
-import { ManilaFolderCard } from "../src/components/ui/ManilaFolderCard";
+import { FigmaItemCard, type ItemLayoutRect } from "../src/components/ui/FigmaItemCard";
+import { ManilaFolderCard, type FolderLayoutRect } from "../src/components/ui/ManilaFolderCard";
+import { NeoHeader } from "../src/components/ui/NeoHeader";
 import { TagBadge } from "../src/components/ui/TagBadge";
 import {
   QuickActionModalsHost,
   FolderActionTarget,
   ItemActionTarget,
 } from "../src/components/shared/QuickActionModalsHost";
+import {
+  SEARCH_CATEGORY_TABS,
+  SearchCategoryTab,
+  SearchEmptyCard,
+  SearchLibraryStatsCard,
+  SearchSectionHeader,
+  SearchStatTabDescriptor,
+  SearchTabType,
+} from "../src/components/search/SearchShared";
 import { resolveItemPlatform } from "../src/utils/metadataParser";
 import { safeBack } from "../src/utils/navigation";
 
-type TabType = "Ringkasan" | "Koleksi" | "Simpanan" | "Disematkan" | "Tag";
-type CategoryTab = "Koleksi" | "Simpanan" | "Disematkan" | "Tag";
+const keyExtractorById = (entity: { id: string }) => entity.id;
 
-const CATEGORY_TABS: CategoryTab[] = ["Koleksi", "Simpanan", "Disematkan", "Tag"];
+interface SearchItemGridCellProps {
+  item: SavedItem;
+  collection?: Collection;
+  showCollection: boolean;
+  onOpenItem: (item: SavedItem) => void;
+  onLongPressItem: (rect: ItemLayoutRect, item: SavedItem) => void;
+}
+
+const SearchItemGridCell = React.memo(function SearchItemGridCell({
+  item,
+  collection,
+  showCollection,
+  onOpenItem,
+  onLongPressItem,
+}: SearchItemGridCellProps) {
+  return (
+    <View style={styles.gridHalf}>
+      <FigmaItemCard
+        item={item}
+        collection={collection}
+        showCollection={showCollection}
+        onPress={onOpenItem}
+        onLongPress={onLongPressItem}
+      />
+    </View>
+  );
+});
+
+interface SearchCollectionGridCellProps {
+  collection: Collection;
+  itemCount: number;
+  onOpenCollection: (collection: Collection) => void;
+  onLongPressCollection: (
+    rect: FolderLayoutRect,
+    collection: Collection,
+    itemCount: number
+  ) => void;
+}
+
+const SearchCollectionGridCell = React.memo(function SearchCollectionGridCell({
+  collection,
+  itemCount,
+  onOpenCollection,
+  onLongPressCollection,
+}: SearchCollectionGridCellProps) {
+  const handleLongPress = useCallback(
+    (rect: FolderLayoutRect, col: Collection) => {
+      onLongPressCollection(rect, col, itemCount);
+    },
+    [onLongPressCollection, itemCount]
+  );
+
+  return (
+    <View style={styles.gridHalf}>
+      <ManilaFolderCard
+        collection={collection}
+        itemCount={itemCount}
+        onPress={onOpenCollection}
+        onLongPress={handleLongPress}
+      />
+    </View>
+  );
+});
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -44,10 +116,11 @@ export default function SearchScreen() {
 
   const items = useSimpanInStore((state) => state.items);
   const collections = useSimpanInStore((state) => state.collections);
+  const collectionStats = useCollectionStats();
 
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 160);
-  const [activeTab, setActiveTab] = useState<TabType>("Ringkasan");
+  const [activeTab, setActiveTab] = useState<SearchTabType>("Ringkasan");
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const flatListRef = useRef<FlatList<SavedItem | Collection>>(null);
@@ -56,7 +129,7 @@ export default function SearchScreen() {
   const indicatorX = useRef(new Animated.Value(0)).current;
   const indicatorOpacity = useRef(new Animated.Value(0)).current;
   const tabContentAnim = useRef(new Animated.Value(1)).current;
-  const prevTabRef = useRef<TabType>("Ringkasan");
+  const prevTabRef = useRef<SearchTabType>("Ringkasan");
   const useNative = Platform.OS !== "web";
 
   useEffect(() => {
@@ -71,7 +144,7 @@ export default function SearchScreen() {
         useNativeDriver: useNative,
       }).start();
     } else {
-      const idx = CATEGORY_TABS.indexOf(activeTab);
+      const idx = SEARCH_CATEGORY_TABS.indexOf(activeTab);
       const targetX = idx * colWidth + 3;
       if (prevTabRef.current === "Ringkasan") {
         indicatorX.setValue(targetX);
@@ -110,13 +183,14 @@ export default function SearchScreen() {
     }).start();
   }, [activeTab, selectedTagFilter, tabContentAnim, useNative]);
 
-  // Quick Action Modal targets on folder / item long-press
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
   const [itemActionTarget, setItemActionTarget] = useState<ItemActionTarget | null>(null);
 
+  const activeQuery = debouncedQuery.trim();
+
   const filteredItems = useMemo(() => {
-    if (!debouncedQuery.trim()) return items;
-    const q = debouncedQuery.toLowerCase();
+    if (!activeQuery) return items;
+    const q = activeQuery.toLowerCase();
     return items.filter((x) => {
       const deadlineMatch =
         Boolean(x.deadline) &&
@@ -128,13 +202,13 @@ export default function SearchScreen() {
           .includes(q)
       );
     });
-  }, [items, debouncedQuery]);
+  }, [items, activeQuery]);
 
   const filteredCollections = useMemo(() => {
-    if (!debouncedQuery.trim()) return collections;
-    const q = debouncedQuery.toLowerCase();
+    if (!activeQuery) return collections;
+    const q = activeQuery.toLowerCase();
     return collections.filter((x) => x.name.toLowerCase().includes(q));
-  }, [collections, debouncedQuery]);
+  }, [collections, activeQuery]);
 
   const pinnedItems = useMemo(() => {
     return filteredItems.filter((i) => i.isPinned);
@@ -142,14 +216,14 @@ export default function SearchScreen() {
 
   const allTags = useMemo(() => {
     const counts: Record<string, number> = {};
-    const sourceItems = debouncedQuery.trim() ? filteredItems : items;
-    sourceItems.forEach((it) => {
-      it.tags.forEach((t) => {
+    const sourceItems = activeQuery ? filteredItems : items;
+    for (const it of sourceItems) {
+      for (const t of it.tags) {
         counts[t] = (counts[t] || 0) + 1;
-      });
-    });
+      }
+    }
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  }, [items, filteredItems, debouncedQuery]);
+  }, [items, filteredItems, activeQuery]);
 
   const filteredItemsForSelectedTag = useMemo(() => {
     if (!selectedTagFilter) return [];
@@ -159,78 +233,87 @@ export default function SearchScreen() {
     );
   }, [items, selectedTagFilter]);
 
-  const scrollToTop = () => {
+  const scrollToTop = useCallback(() => {
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-  };
+  }, []);
 
-  const handleTabPress = (tab: CategoryTab) => {
-    Haptics.selectionAsync();
-    setSelectedTagFilter(null);
-    scrollToTop();
-    // If the user clicks the currently active tab again, return to Ringkasan
-    if (activeTab === tab) {
-      setActiveTab("Ringkasan");
-    } else {
-      setActiveTab(tab);
-    }
-  };
-
-  const handleReturnToRingkasan = () => {
-    Haptics.selectionAsync();
-    setSelectedTagFilter(null);
-    setActiveTab("Ringkasan");
-    scrollToTop();
-  };
-
-  const statTabs: {
-    id: CategoryTab;
-    icon: typeof Folder;
-    count: number;
-    label: string;
-    activeFill: string;
-  }[] = [
-    { id: "Koleksi", icon: Folder, count: collections.length, label: "Koleksi", activeFill: "#8FC9FF" },
-    { id: "Simpanan", icon: Bookmark, count: items.length, label: "Simpanan", activeFill: "#A6E3D1" },
-    { id: "Disematkan", icon: Pin, count: pinnedItems.length, label: "Disematkan", activeFill: "#FF8C79" },
-    { id: "Tag", icon: Tag, count: allTags.length, label: "Tag", activeFill: "#D0B7FF" },
-  ];
-
-  const renderItemCard = (item: SavedItem, showCollection = true) => (
-    <View style={styles.gridHalf}>
-      <FigmaItemCard
-        item={item}
-        showCollection={showCollection}
-        onPress={() => router.push(`/link/${item.id}`)}
-        onLongPress={(rect) => {
-          setItemActionTarget({
-            item,
-            rect,
-          });
-        }}
-      />
-    </View>
+  const handleTabPress = useCallback(
+    (tab: SearchCategoryTab) => {
+      Haptics.selectionAsync();
+      setSelectedTagFilter(null);
+      scrollToTop();
+      setActiveTab((prev) => (prev === tab ? "Ringkasan" : tab));
+    },
+    [scrollToTop]
   );
 
-  const renderCollectionCard = (col: Collection) => {
-    const count = items.filter((i) => i.collectionId === col.id).length;
-    return (
-      <View style={styles.gridHalf}>
-        <ManilaFolderCard
-          collection={col}
-          itemCount={count}
-          onPress={() => router.push(`/collection/${col.id}`)}
-          onLongPress={(rect) => {
-            setActionTarget({
-              collection: col,
-              itemCount: count,
-              rect,
-            });
-          }}
-        />
-      </View>
-    );
-  };
+  const handleOpenItem = useCallback(
+    (item: SavedItem) => {
+      router.push(`/link/${item.id}`);
+    },
+    [router]
+  );
+
+  const handleLongPressItem = useCallback(
+    (rect: ItemLayoutRect, item: SavedItem) => {
+      setItemActionTarget({ item, rect });
+    },
+    []
+  );
+
+  const handleOpenCollection = useCallback(
+    (col: Collection) => {
+      router.push(`/collection/${col.id}`);
+    },
+    [router]
+  );
+
+  const handleLongPressCollection = useCallback(
+    (rect: FolderLayoutRect, col: Collection, itemCount: number) => {
+      setActionTarget({ collection: col, itemCount, rect });
+    },
+    []
+  );
+
+  const statTabs: SearchStatTabDescriptor[] = useMemo(
+    () => [
+      {
+        id: "Koleksi",
+        icon: Folder,
+        count: collectionStats.totalCollections,
+        label: "Koleksi",
+        activeFill: "#8FC9FF",
+      },
+      {
+        id: "Simpanan",
+        icon: Bookmark,
+        count: collectionStats.totalItems,
+        label: "Simpanan",
+        activeFill: "#A6E3D1",
+      },
+      {
+        id: "Disematkan",
+        icon: Pin,
+        count: pinnedItems.length,
+        label: "Disematkan",
+        activeFill: "#FF8C79",
+      },
+      {
+        id: "Tag",
+        icon: Tag,
+        count: allTags.length,
+        label: "Tag",
+        activeFill: "#D0B7FF",
+      },
+    ],
+    [
+      collectionStats.totalCollections,
+      collectionStats.totalItems,
+      pinnedItems.length,
+      allTags.length,
+    ]
+  );
 
   const tabAnimStyle = {
     flex: 1,
@@ -245,153 +328,315 @@ export default function SearchScreen() {
     ],
   };
 
-  const activeQuery = debouncedQuery.trim();
-  const isFlatListTab =
-    activeTab === "Koleksi" ||
+  const isItemFlatListTab =
     activeTab === "Simpanan" ||
     activeTab === "Disematkan" ||
     (activeTab === "Tag" && Boolean(selectedTagFilter)) ||
     (activeTab === "Ringkasan" && activeQuery.length > 0);
 
-  return (
-    <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* Search Top Bar matching Figma search-top */}
-      <View style={[styles.searchTop, { borderBottomColor: theme.border }]}>
-        <View
-          style={[
-            styles.inputContainer,
-            {
-              backgroundColor: theme.surface,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-        >
-          <Search size={18} color={theme.textSecondary} />
-          <TextInput
-            style={[styles.input, { color: theme.text }]}
-            placeholder="Cari koleksi atau link..."
-            placeholderTextColor={theme.textSecondary}
-            value={query}
-            onChangeText={setQuery}
-            autoFocus
+  const isFlatListTab = activeTab === "Koleksi" || isItemFlatListTab;
+
+  const activeItemFlatListConfig = useMemo(() => {
+    if (activeTab === "Ringkasan" && activeQuery.length > 0) {
+      return {
+        data: filteredItems,
+        showCollection: true,
+        header: (
+          <>
+            <View style={styles.searchResultBanner}>
+              <Search size={14} color={theme.textSecondary} strokeWidth={2.2} />
+              <Text style={[styles.searchPrompt, { color: theme.textSecondary }]}>
+                {filteredItems.length + filteredCollections.length} hasil ditemukan untuk "{activeQuery}"
+              </Text>
+            </View>
+
+            {filteredCollections.length > 0 && (
+              <View style={styles.matchedSection}>
+                <Text style={[styles.sectionEyebrow, { color: theme.textMuted }]}>
+                  KOLEKSI TERKAIT ({filteredCollections.length})
+                </Text>
+                {filteredCollections.map((col) => {
+                  const count =
+                    collectionStats.itemCountByCollection.get(col.id) ?? 0;
+                  return (
+                    <TouchableOpacity
+                      key={col.id}
+                      style={[
+                        styles.collectionListRow,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: isDark ? "#4A4640" : "#000000",
+                        },
+                      ]}
+                      onPress={() => router.push(`/collection/${col.id}`)}
+                    >
+                      <View style={[styles.colRowIcon, { backgroundColor: col.color }]}>
+                        <AppIcon name={col.icon} size={18} color="#000000" />
+                      </View>
+                      <View style={styles.colRowText}>
+                        <Text style={[styles.colRowTitle, { color: theme.text }]}>
+                          {col.name}
+                        </Text>
+                        <Text style={[styles.colRowCount, { color: theme.textMuted }]}>
+                          {count} simpanan
+                        </Text>
+                      </View>
+                      <ChevronRight size={18} color={theme.textSecondary} />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            {filteredItems.length > 0 && (
+              <Text style={[styles.sectionEyebrow, { color: theme.textMuted, marginBottom: 10 }]}>
+                SIMPANAN TERKAIT ({filteredItems.length})
+              </Text>
+            )}
+          </>
+        ),
+        empty:
+          filteredCollections.length === 0 ? (
+            <SearchEmptyCard
+              title="Hasil tidak ditemukan"
+              subtitle="Coba cari dengan kata kunci lain."
+              isDark={isDark}
+              theme={theme}
+            />
+          ) : undefined,
+      };
+    }
+
+    if (activeTab === "Simpanan") {
+      return {
+        data: filteredItems,
+        showCollection: true,
+        header: (
+          <SearchSectionHeader
+            icon={<Bookmark size={16} color={isDark ? "#A6E3D1" : "#000000"} strokeWidth={2.5} />}
+            label={`SEMUA SIMPANAN (${filteredItems.length})`}
+            textColor={theme.text}
           />
-          {query.length > 0 && (
-            <TouchableOpacity
-              onPress={() => setQuery("")}
-              style={styles.clearBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityLabel="Hapus pencarian"
-            >
-              <X size={12} color="#000000" strokeWidth={3} />
-            </TouchableOpacity>
-          )}
-        </View>
+        ),
+        empty: (
+          <SearchEmptyCard
+            icon={<Bookmark size={22} color="#000000" strokeWidth={2.5} />}
+            iconBg="#A6E3D1"
+            title="Link tidak ditemukan"
+            subtitle={
+              activeQuery
+                ? `Tidak ada link yang cocok dengan "${activeQuery}"`
+                : "Belum ada tautan yang disimpan."
+            }
+            isDark={isDark}
+            theme={theme}
+          />
+        ),
+      };
+    }
 
-        <TouchableOpacity
-          style={styles.cancelBtn}
-          onPress={() => {
-            Haptics.selectionAsync();
-            safeBack(router, "/home");
-          }}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityRole="button"
-          accessibilityLabel="Batal pencarian"
-        >
-          <Text style={[styles.cancelBtnText, { color: theme.text }]}>Batal</Text>
-        </TouchableOpacity>
-      </View>
+    if (activeTab === "Disematkan") {
+      return {
+        data: pinnedItems,
+        showCollection: true,
+        header: (
+          <SearchSectionHeader
+            icon={<Pin size={16} color={isDark ? "#F7CB54" : "#000000"} strokeWidth={2.5} />}
+            label={`SIMPANAN DISEMATKAN (${pinnedItems.length})`}
+            textColor={theme.text}
+          />
+        ),
+        empty: (
+          <SearchEmptyCard
+            icon={<Pin size={22} color="#000000" strokeWidth={2.5} />}
+            iconBg="#F7CB54"
+            title="Belum ada simpanan disematkan"
+            subtitle={
+              activeQuery
+                ? `Tidak ada simpanan tersemat yang cocok dengan "${activeQuery}"`
+                : "Sematkan tautan penting untuk melihatnya dengan cepat di sini."
+            }
+            isDark={isDark}
+            theme={theme}
+          />
+        ),
+      };
+    }
 
-      {/* Fixed PUSTAKAMU Card so switching tabs never shifts or jitters the bar */}
-      <View style={styles.libraryHeaderWrap}>
-        <View style={styles.libraryCard}>
-          <View style={styles.libraryCardTop}>
-            <Text style={styles.libraryLabel}>
-              PUSTAKAMU
-            </Text>
-          </View>
-
-          {/* 4 Stat Columns (Zero-Layout-Shift Quarter Grid + Sliding Indicator) */}
-          <View
-            style={styles.statsGridRow}
-            onLayout={(e) => setStatsGridWidth(e.nativeEvent.layout.width)}
-          >
-            {statsGridWidth > 0 ? (
-              <Animated.View
-                pointerEvents="none"
+    if (activeTab === "Tag" && selectedTagFilter) {
+      return {
+        data: filteredItemsForSelectedTag,
+        showCollection: false,
+        header: (
+          <>
+            <View style={styles.tagFilterHeaderRow}>
+              <TouchableOpacity
                 style={[
-                  styles.activeTabSlider,
+                  styles.tagBackSquareBtn,
                   {
-                    width: Math.max(0, statsGridWidth / 4 - 6),
-                    opacity: indicatorOpacity,
-                    transform: [{ translateX: indicatorX }],
+                    backgroundColor: isDark ? theme.cardSecondary : "#FFFFFF",
+                    borderColor: isDark ? "#4A4640" : "#000000",
                   },
                 ]}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setSelectedTagFilter(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Kembali ke semua tag"
+                activeOpacity={0.8}
+              >
+                <ChevronLeft size={22} color={theme.text} strokeWidth={2.8} />
+              </TouchableOpacity>
+
+              <TagBadge
+                name={selectedTagFilter}
+                count={filteredItemsForSelectedTag.length}
               />
-            ) : null}
+            </View>
 
-            {statTabs.map((tab, index) => {
-              const TabIcon = tab.icon;
-              const isActive = activeTab === tab.id;
-              const isAdjacentToActive =
-                activeTab === tab.id ||
-                activeTab === statTabs[index + 1]?.id;
+            <SearchSectionHeader
+              icon={<Bookmark size={15} color={theme.text} strokeWidth={2.5} />}
+              label={`SIMPANAN (${filteredItemsForSelectedTag.length})`}
+              textColor={theme.text}
+            />
+          </>
+        ),
+        empty: (
+          <SearchEmptyCard
+            title="Tidak ada simpanan"
+            subtitle="Tidak ada simpanan dengan tagar ini."
+            isDark={isDark}
+            theme={theme}
+          />
+        ),
+      };
+    }
 
-              return (
-                <View key={tab.id} style={styles.statColWrapper}>
-                  <TouchableOpacity
-                    style={[
-                      styles.statCol,
-                      statsGridWidth === 0 && isActive && styles.statColActive,
-                    ]}
-                    onPress={() => handleTabPress(tab.id)}
-                    activeOpacity={0.75}
-                    accessibilityRole="tab"
-                    accessibilityLabel={`${tab.label}: ${tab.count}`}
-                    accessibilityState={{ selected: isActive }}
-                  >
-                    <TabIcon
-                      size={20}
-                      color="#000000"
-                      fill={isActive ? tab.activeFill : "none"}
-                      strokeWidth={2.2}
-                    />
-                    <Text style={styles.statNumber} maxFontSizeMultiplier={1.2}>
-                      {tab.count}
-                    </Text>
-                    <Text
-                      style={styles.statLabel}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.2}
-                    >
-                      {tab.label}
-                    </Text>
-                  </TouchableOpacity>
+    return null;
+  }, [
+    activeTab,
+    activeQuery,
+    filteredItems,
+    filteredCollections,
+    pinnedItems,
+    selectedTagFilter,
+    filteredItemsForSelectedTag,
+    collectionStats.itemCountByCollection,
+    isDark,
+    theme,
+    router,
+  ]);
 
-                  {/* Absolute divider to avoid any flex recalculation / horizontal jitter */}
-                  {index < statTabs.length - 1 && (
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.statDivider,
-                        isAdjacentToActive && styles.statDividerHidden,
-                      ]}
-                    />
-                  )}
-                </View>
-              );
-            })}
+  const showItemCollection = activeItemFlatListConfig?.showCollection ?? true;
+
+  const renderSavedItemCard = useCallback(
+    ({ item }: { item: SavedItem }) => (
+      <SearchItemGridCell
+        item={item}
+        collection={
+          showItemCollection
+            ? collectionStats.collectionById.get(item.collectionId)
+            : undefined
+        }
+        showCollection={showItemCollection}
+        onOpenItem={handleOpenItem}
+        onLongPressItem={handleLongPressItem}
+      />
+    ),
+    [
+      showItemCollection,
+      collectionStats.collectionById,
+      handleOpenItem,
+      handleLongPressItem,
+    ]
+  );
+
+  const renderCollectionGridCard = useCallback(
+    ({ item: col }: { item: Collection }) => (
+      <SearchCollectionGridCell
+        collection={col}
+        itemCount={collectionStats.itemCountByCollection.get(col.id) ?? 0}
+        onOpenCollection={handleOpenCollection}
+        onLongPressCollection={handleLongPressCollection}
+      />
+    ),
+    [
+      collectionStats.itemCountByCollection,
+      handleOpenCollection,
+      handleLongPressCollection,
+    ]
+  );
+
+  return (
+    <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: theme.background }]}>
+      <NeoHeader
+        gap={12}
+        leftSlot={
+          <View
+            style={[
+              styles.inputContainer,
+              {
+                backgroundColor: theme.surface,
+                borderColor: isDark ? "#4A4640" : "#000000",
+              },
+            ]}
+          >
+            <Search size={18} color={theme.textSecondary} />
+            <TextInput
+              style={[styles.input, { color: theme.text }]}
+              placeholder="Cari koleksi atau link..."
+              placeholderTextColor={theme.textSecondary}
+              value={query}
+              onChangeText={setQuery}
+              autoFocus
+            />
+            {query.length > 0 && (
+              <TouchableOpacity
+                onPress={() => setQuery("")}
+                style={styles.clearBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityLabel="Hapus pencarian"
+              >
+                <X size={12} color="#000000" strokeWidth={3} />
+              </TouchableOpacity>
+            )}
           </View>
-        </View>
-      </View>
+        }
+        rightSlot={
+          <TouchableOpacity
+            style={styles.cancelBtn}
+            onPress={() => {
+              Haptics.selectionAsync();
+              safeBack(router, "/home");
+            }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Batal pencarian"
+          >
+            <Text style={[styles.cancelBtnText, { color: theme.text }]}>Batal</Text>
+          </TouchableOpacity>
+        }
+      />
+
+      <SearchLibraryStatsCard
+        statTabs={statTabs}
+        activeTab={activeTab}
+        statsGridWidth={statsGridWidth}
+        indicatorOpacity={indicatorOpacity}
+        indicatorX={indicatorX}
+        onLayoutGrid={setStatsGridWidth}
+        onPressTab={handleTabPress}
+      />
 
       <Animated.View style={tabAnimStyle}>
-        {activeTab === "Ringkasan" && activeQuery.length > 0 && (
+        {activeItemFlatListConfig && (
           <FlatList
             ref={flatListRef as React.RefObject<FlatList<SavedItem>>}
             style={styles.scrollView}
-            data={filteredItems}
+            data={activeItemFlatListConfig.data}
             numColumns={2}
-            keyExtractor={(item, index) => `${item.id}-${index}`}
+            keyExtractor={keyExtractorById}
             columnWrapperStyle={styles.flatGridRow}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
@@ -400,72 +645,9 @@ export default function SearchScreen() {
             maxToRenderPerBatch={10}
             windowSize={5}
             removeClippedSubviews={Platform.OS !== "web"}
-            ListHeaderComponent={
-              <>
-                <View style={styles.searchResultBanner}>
-                  <Search size={14} color={theme.textSecondary} strokeWidth={2.2} />
-                  <Text style={[styles.searchPrompt, { color: theme.textSecondary }]}>
-                    {filteredItems.length + filteredCollections.length} hasil ditemukan untuk "{activeQuery}"
-                  </Text>
-                </View>
-
-                {filteredCollections.length > 0 && (
-                  <View style={styles.matchedSection}>
-                    <Text style={[styles.sectionEyebrow, { color: theme.textMuted }]}>
-                      KOLEKSI TERKAIT ({filteredCollections.length})
-                    </Text>
-                    {filteredCollections.map((col) => {
-                      const count = items.filter((i) => i.collectionId === col.id).length;
-                      return (
-                        <TouchableOpacity
-                          key={col.id}
-                          style={[
-                            styles.collectionListRow,
-                            {
-                              backgroundColor: theme.surface,
-                              borderColor: isDark ? "#4A4640" : "#000000",
-                            },
-                          ]}
-                          onPress={() => router.push(`/collection/${col.id}`)}
-                        >
-                          <View style={[styles.colRowIcon, { backgroundColor: col.color }]}>
-                            <AppIcon name={col.icon} size={18} color="#000000" />
-                          </View>
-                          <View style={styles.colRowText}>
-                            <Text style={[styles.colRowTitle, { color: theme.text }]}>
-                              {col.name}
-                            </Text>
-                            <Text style={[styles.colRowCount, { color: theme.textMuted }]}>
-                              {count} simpanan
-                            </Text>
-                          </View>
-                          <ChevronRight size={18} color={theme.textSecondary} />
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
-
-                {filteredItems.length > 0 && (
-                  <Text style={[styles.sectionEyebrow, { color: theme.textMuted, marginBottom: 10 }]}>
-                    SIMPANAN TERKAIT ({filteredItems.length})
-                  </Text>
-                )}
-              </>
-            }
-            ListEmptyComponent={
-              filteredCollections.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                    Hasil tidak ditemukan
-                  </Text>
-                  <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                    Coba cari dengan kata kunci lain.
-                  </Text>
-                </View>
-              ) : undefined
-            }
-            renderItem={({ item }) => renderItemCard(item, true)}
+            ListHeaderComponent={activeItemFlatListConfig.header}
+            ListEmptyComponent={activeItemFlatListConfig.empty}
+            renderItem={renderSavedItemCard}
           />
         )}
 
@@ -475,7 +657,7 @@ export default function SearchScreen() {
             style={styles.scrollView}
             data={filteredCollections}
             numColumns={2}
-            keyExtractor={(col) => col.id}
+            keyExtractor={keyExtractorById}
             columnWrapperStyle={styles.flatGridRow}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
@@ -485,202 +667,27 @@ export default function SearchScreen() {
             windowSize={5}
             removeClippedSubviews={Platform.OS !== "web"}
             ListHeaderComponent={
-              <View style={styles.sectionHeaderRowWithIcon}>
-                <Folder size={16} color={isDark ? "#8FC9FF" : "#000000"} strokeWidth={2.5} />
-                <Text style={[styles.sectionEyebrowWithIcon, { color: theme.text }]}>
-                  SEMUA KOLEKSI ({filteredCollections.length})
-                </Text>
-              </View>
+              <SearchSectionHeader
+                icon={<Folder size={16} color={isDark ? "#8FC9FF" : "#000000"} strokeWidth={2.5} />}
+                label={`SEMUA KOLEKSI (${filteredCollections.length})`}
+                textColor={theme.text}
+              />
             }
             ListEmptyComponent={
-              <View
-                style={[
-                  styles.emptyCard,
-                  {
-                    backgroundColor: isDark ? theme.card : "#FFFFFF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-              >
-                <View style={[styles.emptyIconCircle, { backgroundColor: "#8FC9FF" }]}>
-                  <Folder size={22} color="#000000" strokeWidth={2.5} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Koleksi tidak ditemukan
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                  {activeQuery
+              <SearchEmptyCard
+                icon={<Folder size={22} color="#000000" strokeWidth={2.5} />}
+                iconBg="#8FC9FF"
+                title="Koleksi tidak ditemukan"
+                subtitle={
+                  activeQuery
                     ? `Tidak ada koleksi yang cocok dengan "${activeQuery}"`
-                    : "Belum ada koleksi yang dibuat."}
-                </Text>
-              </View>
+                    : "Belum ada koleksi yang dibuat."
+                }
+                isDark={isDark}
+                theme={theme}
+              />
             }
-            renderItem={({ item }) => renderCollectionCard(item)}
-          />
-        )}
-
-        {activeTab === "Simpanan" && (
-          <FlatList
-            ref={flatListRef as React.RefObject<FlatList<SavedItem>>}
-            style={styles.scrollView}
-            data={filteredItems}
-            numColumns={2}
-            keyExtractor={(item, index) => `${item.id}-${index}`}
-            columnWrapperStyle={styles.flatGridRow}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={10}
-            maxToRenderPerBatch={10}
-            windowSize={5}
-            removeClippedSubviews={Platform.OS !== "web"}
-            ListHeaderComponent={
-              <View style={styles.sectionHeaderRowWithIcon}>
-                <Bookmark size={16} color={isDark ? "#A6E3D1" : "#000000"} strokeWidth={2.5} />
-                <Text style={[styles.sectionEyebrowWithIcon, { color: theme.text }]}>
-                  SEMUA SIMPANAN ({filteredItems.length})
-                </Text>
-              </View>
-            }
-            ListEmptyComponent={
-              <View
-                style={[
-                  styles.emptyCard,
-                  {
-                    backgroundColor: isDark ? theme.card : "#FFFFFF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-              >
-                <View style={[styles.emptyIconCircle, { backgroundColor: "#A6E3D1" }]}>
-                  <Bookmark size={22} color="#000000" strokeWidth={2.5} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Link tidak ditemukan
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                  {activeQuery
-                    ? `Tidak ada link yang cocok dengan "${activeQuery}"`
-                    : "Belum ada tautan yang disimpan."}
-                </Text>
-              </View>
-            }
-            renderItem={({ item }) => renderItemCard(item, true)}
-          />
-        )}
-
-        {activeTab === "Disematkan" && (
-          <FlatList
-            ref={flatListRef as React.RefObject<FlatList<SavedItem>>}
-            style={styles.scrollView}
-            data={pinnedItems}
-            numColumns={2}
-            keyExtractor={(item, index) => `${item.id}-${index}`}
-            columnWrapperStyle={styles.flatGridRow}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={10}
-            maxToRenderPerBatch={10}
-            windowSize={5}
-            removeClippedSubviews={Platform.OS !== "web"}
-            ListHeaderComponent={
-              <View style={styles.sectionHeaderRowWithIcon}>
-                <Pin size={16} color={isDark ? "#F7CB54" : "#000000"} strokeWidth={2.5} />
-                <Text style={[styles.sectionEyebrowWithIcon, { color: theme.text }]}>
-                  SIMPANAN DISEMATKAN ({pinnedItems.length})
-                </Text>
-              </View>
-            }
-            ListEmptyComponent={
-              <View
-                style={[
-                  styles.emptyCard,
-                  {
-                    backgroundColor: isDark ? theme.card : "#FFFFFF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-              >
-                <View style={[styles.emptyIconCircle, { backgroundColor: "#F7CB54" }]}>
-                  <Pin size={22} color="#000000" strokeWidth={2.5} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Belum ada simpanan disematkan
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                  {activeQuery
-                    ? `Tidak ada simpanan tersemat yang cocok dengan "${activeQuery}"`
-                    : "Sematkan tautan penting untuk melihatnya dengan cepat di sini."}
-                </Text>
-              </View>
-            }
-            renderItem={({ item }) => renderItemCard(item, true)}
-          />
-        )}
-
-        {activeTab === "Tag" && selectedTagFilter && (
-          <FlatList
-            ref={flatListRef as React.RefObject<FlatList<SavedItem>>}
-            style={styles.scrollView}
-            data={filteredItemsForSelectedTag}
-            numColumns={2}
-            keyExtractor={(item, index) => `${item.id}-${index}`}
-            columnWrapperStyle={styles.flatGridRow}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={10}
-            maxToRenderPerBatch={10}
-            windowSize={5}
-            removeClippedSubviews={Platform.OS !== "web"}
-            ListHeaderComponent={
-              <>
-                <View style={styles.tagFilterHeaderRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.tagBackSquareBtn,
-                      {
-                        backgroundColor: isDark ? theme.cardSecondary : "#FFFFFF",
-                        borderColor: isDark ? "#4A4640" : "#000000",
-                      },
-                    ]}
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      setSelectedTagFilter(null);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Kembali ke semua tag"
-                    activeOpacity={0.8}
-                  >
-                    <ChevronLeft size={22} color={theme.text} strokeWidth={2.8} />
-                  </TouchableOpacity>
-
-                  <TagBadge
-                    name={selectedTagFilter}
-                    count={filteredItemsForSelectedTag.length}
-                  />
-                </View>
-
-                <View style={styles.sectionHeaderRowWithIcon}>
-                  <Bookmark size={15} color={theme.text} strokeWidth={2.5} />
-                  <Text style={[styles.sectionEyebrowWithIcon, { color: theme.text }]}>
-                    SIMPANAN ({filteredItemsForSelectedTag.length})
-                  </Text>
-                </View>
-              </>
-            }
-            ListEmptyComponent={
-              <View style={styles.emptyCard}>
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Tidak ada simpanan
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                  Tidak ada simpanan dengan tagar ini.
-                </Text>
-              </View>
-            }
-            renderItem={({ item }) => renderItemCard(item, false)}
+            renderItem={renderCollectionGridCard}
           />
         )}
 
@@ -694,12 +701,11 @@ export default function SearchScreen() {
           >
             {activeTab === "Ringkasan" && (
               <View>
-                <View style={styles.sectionHeaderRowWithIcon}>
-                  <Clock size={16} color={isDark ? "#F7CB54" : "#000000"} strokeWidth={2.5} />
-                  <Text style={[styles.sectionEyebrowWithIcon, { color: theme.text }]}>
-                    BARU DISIMPAN
-                  </Text>
-                </View>
+                <SearchSectionHeader
+                  icon={<Clock size={16} color={isDark ? "#F7CB54" : "#000000"} strokeWidth={2.5} />}
+                  label="BARU DISIMPAN"
+                  textColor={theme.text}
+                />
 
                 {items.length > 0 ? (
                   <ScrollView
@@ -711,7 +717,10 @@ export default function SearchScreen() {
                       <View key={x.id} style={styles.horizontalItemWrap}>
                         <FigmaItemCard
                           item={x}
-                          onPress={() => router.push(`/link/${x.id}`)}
+                          collection={collectionStats.collectionById.get(
+                            x.collectionId
+                          )}
+                          onPress={handleOpenItem}
                         />
                       </View>
                     ))}
@@ -733,33 +742,21 @@ export default function SearchScreen() {
 
             {activeTab === "Tag" && !selectedTagFilter && (
               <View>
-                <View style={styles.sectionHeaderRowWithIcon}>
-                  <Tag size={16} color={isDark ? "#D07BBF" : "#000000"} strokeWidth={2.5} />
-                  <Text style={[styles.sectionEyebrowWithIcon, { color: theme.text }]}>
-                    TAG ({allTags.length})
-                  </Text>
-                </View>
+                <SearchSectionHeader
+                  icon={<Tag size={16} color={isDark ? "#D07BBF" : "#000000"} strokeWidth={2.5} />}
+                  label={`TAG (${allTags.length})`}
+                  textColor={theme.text}
+                />
 
                 {allTags.length === 0 ? (
-                  <View
-                    style={[
-                      styles.emptyCard,
-                      {
-                        backgroundColor: isDark ? theme.card : "#FFFFFF",
-                        borderColor: isDark ? "#4A4640" : "#000000",
-                      },
-                    ]}
-                  >
-                    <View style={[styles.emptyIconCircle, { backgroundColor: "#D07BBF" }]}>
-                      <Tag size={22} color="#000000" strokeWidth={2.5} />
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                      Belum ada tagar
-                    </Text>
-                    <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                      Tambahkan tagar pada tautan untuk mengelompokkannya secara fleksibel.
-                    </Text>
-                  </View>
+                  <SearchEmptyCard
+                    icon={<Tag size={22} color="#000000" strokeWidth={2.5} />}
+                    iconBg="#D07BBF"
+                    title="Belum ada tagar"
+                    subtitle="Tambahkan tagar pada tautan untuk mengelompokkannya secara fleksibel."
+                    isDark={isDark}
+                    theme={theme}
+                  />
                 ) : (
                   <View style={styles.tagGrid}>
                     {allTags.map(([tag, count]) => (
@@ -781,7 +778,6 @@ export default function SearchScreen() {
         )}
       </Animated.View>
 
-      {/* Folder Quick Action Modal on Long Press */}
       <QuickActionModalsHost
         folderActionTarget={actionTarget}
         onClearFolderAction={() => setActionTarget(null)}
@@ -795,14 +791,6 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  searchTop: {
-    height: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-    gap: 12,
   },
   inputContainer: {
     flex: 1,
@@ -854,149 +842,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 4,
     paddingBottom: 130,
-  },
-  libraryHeaderWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-  },
-  libraryCard: {
-    backgroundColor: "#F7CB54",
-    borderWidth: 2,
-    borderColor: "#000000",
-    borderRadius: 10,
-    padding: 14,
-    shadowColor: "#000000",
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 4,
-    marginBottom: 14,
-  },
-  libraryCardTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-    minHeight: 30,
-  },
-  libraryLabel: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.8,
-    color: "#000000",
-  },
-  summaryBtn: {
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: "#000000",
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  summaryBtnText: {
-    fontSize: 12,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  statsGridRow: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    width: "100%",
-    position: "relative",
-  },
-  activeTabSlider: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    height: 92,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: "#000000",
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    zIndex: 1,
-  },
-  statColWrapper: {
-    width: "25%",
-    flexGrow: 0,
-    flexShrink: 0,
-    position: "relative",
-    paddingHorizontal: 3,
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 2,
-  },
-  statCol: {
-    width: "100%",
-    height: 92,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 6,
-    paddingHorizontal: 2,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: "transparent",
-    backgroundColor: "transparent",
-  },
-  statColActive: {
-    backgroundColor: "#FFFFFF",
-    borderColor: "#000000",
-    shadowColor: "#000000",
-    shadowOffset: { width: 1.5, height: 1.5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    zIndex: 2,
-  },
-  statDivider: {
-    position: "absolute",
-    right: 0,
-    top: 24,
-    height: 44,
-    width: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.18)",
-    zIndex: 1,
-  },
-  statDividerHidden: {
-    opacity: 0,
-  },
-  statNumber: {
-    fontSize: 22,
-    lineHeight: 26,
-    fontWeight: "900",
-    color: "#000000",
-    marginTop: 4,
-    marginBottom: 2,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-    includeFontPadding: false,
-  },
-  statLabel: {
-    fontSize: 10.5,
-    lineHeight: 15,
-    fontWeight: "800",
-    color: "#000000",
-    textAlign: "center",
-    includeFontPadding: false,
-  },
-  sectionHeaderRowWithIcon: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 12,
-    marginTop: 6,
-  },
-  sectionEyebrowWithIcon: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.8,
   },
   tagFilterHeaderRow: {
     flexDirection: "row",
@@ -1108,75 +953,5 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 10,
-  },
-  tagPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 2,
-    borderRadius: 20,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    gap: 8,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  tagName: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  tagCountBadge: {
-    backgroundColor: "#F7CB54",
-    borderWidth: 1.5,
-    borderColor: "#000000",
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  tagCountText: {
-    fontSize: 10,
-    fontWeight: "900",
-    color: "#000000",
-  },
-  emptyCard: {
-    padding: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 8,
-    marginBottom: 20,
-    shadowColor: "#000000",
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 3,
-  },
-  emptyIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 12,
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: "900",
-    marginBottom: 4,
-  },
-  emptySubtitle: {
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
   },
 });

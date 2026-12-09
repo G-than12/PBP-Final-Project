@@ -40,9 +40,10 @@ export function getSupabaseClient(): SupabaseClient | null {
     clientInstance = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
         storage: ssrSafeAuthStorage,
+        flowType: "pkce",
         autoRefreshToken: true,
         persistSession: true,
-        detectSessionInUrl: Platform.OS === "web",
+        detectSessionInUrl: false,
       },
     });
   }

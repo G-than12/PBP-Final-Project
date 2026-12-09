@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useCallback } from "react";
+import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import {
   View,
   Text,
@@ -32,7 +32,8 @@ import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { extractFirstUrl, isFetchableUrl } from "../src/utils/metadataParser";
 import { countUrgentDeadlines } from "../src/utils/deadlineNumberDetector";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
-import { ManilaFolderCard } from "../src/components/ui/ManilaFolderCard";
+import { ManilaFolderCard, type FolderLayoutRect } from "../src/components/ui/ManilaFolderCard";
+import { NeoHeader, NeoHeaderIconButton } from "../src/components/ui/NeoHeader";
 import { NeoDropdownMenuModal } from "../src/components/ui/NeoDropdownMenuModal";
 import {
   QuickActionModalsHost,
@@ -47,7 +48,89 @@ import { HomeSpeedDialFab } from "../src/components/home/HomeSpeedDialFab";
 import { SaveLinkSheet } from "../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../src/components/sheets/CollectionFormSheet";
 import { useIncomingShare } from "../src/hooks/useIncomingShare";
+import { useCollectionStats } from "../src/hooks/useCollectionStats";
 import { notifyLinkSavedToast } from "../src/utils/feedbackActions";
+import type { Collection } from "../src/types/models";
+
+const keyExtractorById = (col: Collection) => col.id;
+
+interface HomeFolderGridItemProps {
+  collection: Collection;
+  itemCount: number;
+  subcollectionCount: number;
+  freshCount: number;
+  isMain: boolean;
+  gridAnim: Animated.Value;
+  onOpenCollection: (collection: Collection) => void;
+  onLongPressCollection: (
+    rect: FolderLayoutRect,
+    collection: Collection,
+    meta: {
+      itemCount: number;
+      subcollectionCount: number;
+      freshCount: number;
+      isMain: boolean;
+    }
+  ) => void;
+}
+
+const HomeFolderGridItem = React.memo(function HomeFolderGridItem({
+  collection,
+  itemCount,
+  subcollectionCount,
+  freshCount,
+  isMain,
+  gridAnim,
+  onOpenCollection,
+  onLongPressCollection,
+}: HomeFolderGridItemProps) {
+  const handleLongPress = useCallback(
+    (rect: FolderLayoutRect, col: Collection) => {
+      onLongPressCollection(rect, col, {
+        itemCount,
+        subcollectionCount,
+        freshCount,
+        isMain,
+      });
+    },
+    [onLongPressCollection, itemCount, subcollectionCount, freshCount, isMain]
+  );
+
+  return (
+    <Animated.View
+      style={[
+        styles.gridItem,
+        {
+          opacity: gridAnim,
+          transform: [
+            {
+              translateY: gridAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [14, 0],
+              }),
+            },
+            {
+              scale: gridAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.97, 1],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      <ManilaFolderCard
+        collection={collection}
+        itemCount={itemCount}
+        subcollectionCount={subcollectionCount}
+        freshCount={freshCount}
+        isMain={isMain}
+        onPress={onOpenCollection}
+        onLongPress={handleLongPress}
+      />
+    </Animated.View>
+  );
+});
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -57,25 +140,8 @@ export default function HomeScreen() {
 
   const homeTitle = useSimpanInStore((state) => state.settings.homeTitle);
   const collections = useSimpanInStore((state) => state.collections);
-  const rawItems = useSimpanInStore((state) => state.items);
-  const items = useMemo(() => {
-    const seen = new Set<string>();
-    let hasDupes = false;
-    const unique = rawItems.map((it, idx) => {
-      if (seen.has(it.id)) {
-        hasDupes = true;
-        return { ...it, id: `${it.id}_dup_${idx}` };
-      }
-      seen.add(it.id);
-      return it;
-    });
-    if (hasDupes) {
-      setTimeout(() => {
-        useSimpanInStore.setState({ items: unique });
-      }, 0);
-    }
-    return unique;
-  }, [rawItems]);
+  const items = useSimpanInStore((state) => state.items);
+  const collectionStats = useCollectionStats();
   const sortOption = useSimpanInStore((state) => state.sortOption);
   const setSortOption = useSimpanInStore((state) => state.setSortOption);
 
@@ -95,6 +161,26 @@ export default function HomeScreen() {
   const [showCollectionSheet, setShowCollectionSheet] = useState(false);
   const [defaultColIdForSave, setDefaultColIdForSave] = useState<string | undefined>(undefined);
   const [isIncomingShare, setIsIncomingShare] = useState(false);
+  const reopenSaveAfterCollectionRef = useRef(false);
+  const sheetTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleSheetTransition = useCallback((fn: () => void) => {
+    if (sheetTransitionTimerRef.current) {
+      clearTimeout(sheetTransitionTimerRef.current);
+    }
+    sheetTransitionTimerRef.current = setTimeout(() => {
+      sheetTransitionTimerRef.current = null;
+      fn();
+    }, 200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (sheetTransitionTimerRef.current) {
+        clearTimeout(sheetTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   // System Share Target & Clipboard Auto-Detection
   const {
@@ -125,31 +211,37 @@ export default function HomeScreen() {
   const [actionTarget, setActionTarget] = useState<FolderActionTarget | null>(null);
   const [itemActionTarget, setItemActionTarget] = useState<ItemActionTarget | null>(null);
 
-  const unreviewedCount = useMemo(() => {
-    return items.filter((i) => !i.isReviewed).length;
-  }, [items]);
+  const unreviewedCount = collectionStats.unreviewedCount;
 
-  // Collection stats
-  const collectionStats = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const subcounts: Record<string, number> = {};
-    const freshCounts: Record<string, number> = {};
+  const handleOpenCollection = useCallback(
+    (col: Collection) => {
+      router.push(`/collection/${col.id}`);
+    },
+    [router]
+  );
 
-    items.forEach((it) => {
-      counts[it.collectionId] = (counts[it.collectionId] || 0) + 1;
-      if (!it.isReviewed) {
-        freshCounts[it.collectionId] = (freshCounts[it.collectionId] || 0) + 1;
+  const handleLongPressCollection = useCallback(
+    (
+      rect: FolderLayoutRect,
+      col: Collection,
+      meta: {
+        itemCount: number;
+        subcollectionCount: number;
+        freshCount: number;
+        isMain: boolean;
       }
-    });
-
-    collections.forEach((c) => {
-      if (c.parentId) {
-        subcounts[c.parentId] = (subcounts[c.parentId] || 0) + 1;
-      }
-    });
-
-    return { counts, subcounts, freshCounts };
-  }, [items, collections]);
+    ) => {
+      setActionTarget({
+        collection: col,
+        itemCount: meta.itemCount,
+        subcollectionCount: meta.subcollectionCount,
+        freshCount: meta.freshCount,
+        isMain: meta.isMain,
+        rect,
+      });
+    },
+    []
+  );
 
   // Root collections sorted
   const sortedCollections = useMemo(() => {
@@ -222,80 +314,76 @@ export default function HomeScreen() {
     }
   };
 
+  const renderCollectionItem = useCallback(
+    ({ item: col, index }: { item: Collection; index: number }) => {
+      const count = collectionStats.counts[col.id] || 0;
+      const subcount = collectionStats.subcounts[col.id] || 0;
+      const fresh = collectionStats.freshCounts[col.id] || 0;
+      const isMain = index === 0 && Boolean(col.isSystem || col.id === "inbox");
+
+      return (
+        <HomeFolderGridItem
+          collection={col}
+          itemCount={count}
+          subcollectionCount={subcount}
+          freshCount={fresh}
+          isMain={isMain}
+          gridAnim={gridAnim}
+          onOpenCollection={handleOpenCollection}
+          onLongPressCollection={handleLongPressCollection}
+        />
+      );
+    },
+    [collectionStats, gridAnim, handleOpenCollection, handleLongPressCollection]
+  );
+
   return (
     <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* Figma Faithful Main Header */}
-      <View style={[styles.mainHeader, { borderBottomColor: theme.border }]}>
-        {/* Settings button on the left */}
-        <TouchableOpacity
-          activeOpacity={0.7}
-          style={[
-            styles.iconBtn,
-            { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-          ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            router.push("/settings");
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Pengaturan"
-        >
-          <Settings size={20} color={theme.text} />
-        </TouchableOpacity>
-
-        {/* Wordmark Center: Mascot small + SimpanIn */}
-        <View style={styles.wordmark}>
-          <SimpanInMascot size={34} />
-          <Text style={[styles.wordmarkText, { color: theme.text }]}>SimpanIn</Text>
-        </View>
-
-        {/* Right buttons: Folder+ and Search */}
-        <View style={styles.headerRightBtns}>
-          <TouchableOpacity
-            activeOpacity={0.7}
-            style={[
-              styles.iconBtn,
-              { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-            ]}
-            onPress={() => {
-              Haptics.selectionAsync();
-              setShowCollectionSheet(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Tambah Koleksi"
+      <NeoHeader
+        leftSlot={
+          <NeoHeaderIconButton
+            onPress={() => router.push("/settings")}
+            accessibilityLabel="Pengaturan"
           >
-            <Folder size={18} color={theme.text} />
-            <View style={styles.plusMiniBadge}>
-              <Text
-                style={[styles.plusMiniBadgeText, { color: theme.text }]}
-                maxFontSizeMultiplier={1.15}
-              >
-                +
-              </Text>
-            </View>
-          </TouchableOpacity>
+            <Settings size={20} color={theme.text} />
+          </NeoHeaderIconButton>
+        }
+        centerSlot={
+          <View style={styles.wordmark}>
+            <SimpanInMascot size={34} />
+            <Text style={[styles.wordmarkText, { color: theme.text }]}>SimpanIn</Text>
+          </View>
+        }
+        rightSlot={
+          <View style={styles.headerRightBtns}>
+            <NeoHeaderIconButton
+              onPress={() => setShowCollectionSheet(true)}
+              accessibilityLabel="Tambah Koleksi"
+            >
+              <Folder size={18} color={theme.text} />
+              <View style={styles.plusMiniBadge}>
+                <Text
+                  style={[styles.plusMiniBadgeText, { color: theme.text }]}
+                  maxFontSizeMultiplier={1.15}
+                >
+                  +
+                </Text>
+              </View>
+            </NeoHeaderIconButton>
 
-          <TouchableOpacity
-            activeOpacity={0.7}
-            style={[
-              styles.iconBtn,
-              { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-            ]}
-            onPress={() => {
-              Haptics.selectionAsync();
-              router.push("/search");
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Cari simpanan dan koleksi"
-          >
-            <Search size={19} color={theme.text} />
-          </TouchableOpacity>
-        </View>
-      </View>
+            <NeoHeaderIconButton
+              onPress={() => router.push("/search")}
+              accessibilityLabel="Cari simpanan dan koleksi"
+            >
+              <Search size={19} color={theme.text} />
+            </NeoHeaderIconButton>
+          </View>
+        }
+      />
 
       <FlatList
         data={sortedCollections}
-        keyExtractor={(col) => col.id}
+        keyExtractor={keyExtractorById}
         numColumns={2}
         columnWrapperStyle={styles.folderGridRow}
         showsVerticalScrollIndicator={false}
@@ -449,57 +537,7 @@ export default function HomeScreen() {
             </View>
           </>
         }
-        renderItem={({ item: col, index }) => {
-          const count = collectionStats.counts[col.id] || 0;
-          const subcount = collectionStats.subcounts[col.id] || 0;
-          const fresh = collectionStats.freshCounts[col.id] || 0;
-
-          return (
-            <Animated.View
-              style={[
-                styles.gridItem,
-                {
-                  opacity: gridAnim,
-                  transform: [
-                    {
-                      translateY: gridAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [14, 0],
-                      }),
-                    },
-                    {
-                      scale: gridAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.97, 1],
-                      }),
-                    },
-                  ],
-                },
-              ]}
-            >
-              <ManilaFolderCard
-                collection={col}
-                itemCount={count}
-                subcollectionCount={subcount}
-                freshCount={fresh}
-                isMain={index === 0 && (col.isSystem || col.id === "inbox")}
-                onPress={() => {
-                  router.push(`/collection/${col.id}`);
-                }}
-                onLongPress={(rect) => {
-                  setActionTarget({
-                    collection: col,
-                    itemCount: count,
-                    subcollectionCount: subcount,
-                    freshCount: fresh,
-                    isMain: index === 0 && (col.isSystem || col.id === "inbox"),
-                    rect,
-                  });
-                }}
-              />
-            </Animated.View>
-          );
-        }}
+        renderItem={renderCollectionItem}
       />
 
       {/* Speed Dial Floating Action Button */}
@@ -521,12 +559,14 @@ export default function HomeScreen() {
         initialUrl={saveInitialUrl}
         defaultCollectionId={defaultColIdForSave}
         onClose={() => {
+          reopenSaveAfterCollectionRef.current = false;
           setShowSaveSheet(false);
           setSaveInitialUrl("");
           setIsIncomingShare(false);
           setDefaultColIdForSave(undefined);
         }}
         onSave={(data) => {
+          reopenSaveAfterCollectionRef.current = false;
           const shouldReturnToPreviousApp = isIncomingShare;
           const saved = addLink(data);
           setShowSaveSheet(false);
@@ -543,10 +583,12 @@ export default function HomeScreen() {
               returnToPreviousApp();
             }, 150);
           }
+          return saved;
         }}
         onRequestCreateCollection={() => {
+          reopenSaveAfterCollectionRef.current = true;
           setShowSaveSheet(false);
-          setTimeout(() => setShowCollectionSheet(true), 200);
+          scheduleSheetTransition(() => setShowCollectionSheet(true));
         }}
       />
 
@@ -556,17 +598,18 @@ export default function HomeScreen() {
         existingCollections={collections}
         onClose={() => {
           setShowCollectionSheet(false);
-          if (saveInitialUrl) {
-            setTimeout(() => setShowSaveSheet(true), 200);
+          if (reopenSaveAfterCollectionRef.current) {
+            reopenSaveAfterCollectionRef.current = false;
+            scheduleSheetTransition(() => setShowSaveSheet(true));
           }
         }}
         onSave={(data) => {
           const newCol = addCollection(data);
           setShowCollectionSheet(false);
-          // If we had a shared URL waiting, re-open SaveLinkSheet with this new collection pre-selected!
-          if (saveInitialUrl) {
+          if (reopenSaveAfterCollectionRef.current) {
+            reopenSaveAfterCollectionRef.current = false;
             setDefaultColIdForSave(newCol.id);
-            setTimeout(() => setShowSaveSheet(true), 200);
+            scheduleSheetTransition(() => setShowSaveSheet(true));
           }
         }}
       />
@@ -614,28 +657,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  mainHeader: {
-    height: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-  },
-  iconBtn: {
-    width: 42,
-    height: 42,
-    borderWidth: 2,
-    borderRadius: 8,
-    justifyContent: "center",
-    alignItems: "center",
-    position: "relative",
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
   },
   plusMiniBadge: {
     position: "absolute",

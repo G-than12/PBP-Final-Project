@@ -11,7 +11,9 @@ const memoryStorage = new Map<string, string>();
 const canceledNotifications: string[] = [];
 
 type UseSimpanInStoreModule = typeof import("../useSimpanInStore");
+type StorePersistenceModule = typeof import("../storePersistence");
 let storeModule: UseSimpanInStoreModule;
+let persistenceModule: StorePersistenceModule;
 
 before(() => {
   NodeModule._load = function patchedLoad(
@@ -66,6 +68,7 @@ before(() => {
   };
 
   storeModule = require("../useSimpanInStore") as UseSimpanInStoreModule;
+  persistenceModule = require("../storePersistence") as StorePersistenceModule;
 });
 
 after(() => {
@@ -352,5 +355,217 @@ describe("useSimpanInStore", () => {
 
     assert.equal(replaceRes.totalItems, 1);
     assert.equal(store.getState().items[0]?.id, "only_item");
+  });
+
+  it("ignores stale applyCloudSyncResult when cloudOwnerUserId changed or sync disabled, and retains same-ms pending mutations", () => {
+    const store = storeModule.useSimpanInStore;
+    store.getState().setCloudSync(true);
+    store
+      .getState()
+      .prepareWorkspaceForAuthenticatedUser("user_A", "https://a.supabase.co");
+
+    store.getState().applyCloudSyncResult({
+      collections: [storeModule.SYSTEM_COLLECTION],
+      items: [
+        {
+          id: "wrong_user_item",
+          url: "https://wrong.example",
+          title: "Should Not Apply",
+          description: "",
+          source: "Web",
+          collectionId: storeModule.SYSTEM_COLLECTION.id,
+          isPinned: false,
+          isReviewed: false,
+          tags: [],
+          notes: "",
+          createdAt: 1000,
+        },
+      ],
+      deletedCollections: [],
+      deletedItems: [],
+      expectedUserId: "user_B",
+      syncStartedAt: Date.now(),
+      syncedAt: Date.now(),
+    });
+    assert.equal(store.getState().items.length, 0);
+
+    const added = store.getState().addLink({
+      url: "https://keep-me.example",
+      title: "Same MS Mutation",
+      collectionId: storeModule.SYSTEM_COLLECTION.id,
+    });
+    const mutationTs =
+      store
+        .getState()
+        .pendingSyncQueue.find((m) => m.entityId === added.id)?.timestamp ??
+      Date.now();
+
+    store.getState().applyCloudSyncResult({
+      collections: [storeModule.SYSTEM_COLLECTION],
+      items: [],
+      deletedCollections: [],
+      deletedItems: [],
+      expectedUserId: "user_A",
+      remoteSettings: { darkMode: true, settingsUpdatedAt: 9999 },
+      syncStartedAt: mutationTs,
+      syncedAt: mutationTs + 10,
+    });
+
+    assert.equal(
+      store.getState().items.some((i) => i.id === added.id),
+      true
+    );
+    assert.equal(store.getState().settings.darkMode, true);
+  });
+
+  it("cancels replaced or invalidated notifications outside set() during importDatabase and applyCloudSyncResult", () => {
+    const store = storeModule.useSimpanInStore;
+    const item = store.getState().addLink({
+      url: "https://reminder.example",
+      title: "Deadline Item",
+      collectionId: storeModule.SYSTEM_COLLECTION.id,
+      deadline: 9_999_999_999_999,
+      reminderTiming: "h1",
+      reminderNotificationId: "notif_sync_cancel",
+    });
+
+    store.getState().setCloudSync(true);
+    store
+      .getState()
+      .prepareWorkspaceForAuthenticatedUser("user_sync", "https://a.supabase.co");
+
+    // Remote changed deadline -> local reminder ID must be canceled outside set()
+    store.getState().applyCloudSyncResult({
+      collections: [storeModule.SYSTEM_COLLECTION],
+      items: [
+        {
+          ...item,
+          deadline: 8_888_888_888_888,
+          updatedAt: Date.now() + 5000,
+        },
+      ],
+      deletedCollections: [],
+      deletedItems: [],
+      expectedUserId: "user_sync",
+      syncStartedAt: Date.now() + 1000,
+      syncedAt: Date.now() + 2000,
+    });
+    assert.equal(canceledNotifications.includes("notif_sync_cancel"), true);
+
+    // Replace import cancels old local reminders cleanly outside set()
+    const item2 = store.getState().addLink({
+      url: "https://replace.example",
+      title: "To Replace",
+      collectionId: storeModule.SYSTEM_COLLECTION.id,
+      deadline: 9_999_999_999_999,
+      reminderTiming: "h1",
+      reminderNotificationId: "notif_replace_cancel",
+    });
+    assert.ok(item2.id);
+
+    store.getState().importDatabase({
+      mode: "replace",
+      collections: [],
+      items: [],
+    });
+    assert.equal(canceledNotifications.includes("notif_replace_cancel"), true);
+  });
+
+  it("partializes only persistent data and migrates legacy v0 snapshots to version 1", () => {
+    const store = storeModule.useSimpanInStore;
+    store.getState().setSortOption("newest");
+    store.getState().addLink({
+      url: "https://persist.example",
+      title: "Persisted Link",
+      collectionId: storeModule.SYSTEM_COLLECTION.id,
+    });
+
+    const partialized = persistenceModule.partializeSimpanInStoreState(
+      store.getState()
+    );
+    assert.equal("addLink" in partialized, false);
+    assert.equal("resetToCleanDatabase" in partialized, false);
+    assert.equal(partialized.sortOption, "newest");
+    assert.equal(partialized.items.length, 1);
+
+    // Legacy v0 snapshot missing sortOption, deletedCollections, settings fields, and using old "Belum Diurutkan" label
+    const legacyV0 = {
+      isOnboarded: true,
+      settings: { darkMode: true },
+      collections: [
+        {
+          id: "inbox",
+          name: "Belum Diurutkan",
+          color: "#8FC9FF",
+          icon: "archive",
+          isSystem: true,
+          createdAt: 1000,
+        },
+      ],
+      items: [
+        {
+          id: "dup_item",
+          url: "https://a.example",
+          title: "First",
+          description: "",
+          source: "Web",
+          collectionId: "inbox",
+          isPinned: false,
+          isReviewed: false,
+          createdAt: 1000,
+        },
+        {
+          id: "dup_item",
+          url: "https://b.example",
+          title: "Second",
+          description: "",
+          source: "Web",
+          collectionId: "inbox",
+          isPinned: false,
+          isReviewed: false,
+          createdAt: 2000,
+        },
+      ],
+    };
+
+    assert.equal(persistenceModule.STORE_PERSIST_VERSION, 1);
+    const migrated = persistenceModule.migrateSimpanInStoreState(
+      legacyV0,
+      0,
+      storeModule.SYSTEM_COLLECTION,
+      {
+        darkMode: false,
+        homeTitle: ["Simpan sekarang.", "Temukan kapan saja."],
+        cloudSyncEnabled: false,
+        autoExtractMetadata: true,
+        notificationsEnabled: false,
+        lastCloudSyncAt: null,
+      }
+    );
+
+    assert.equal(migrated.sortOption, "title");
+    assert.equal(migrated.settings.darkMode, true);
+    assert.equal(migrated.settings.autoExtractMetadata, true);
+    assert.equal(migrated.collections[0]?.name, "Utama");
+    assert.equal(migrated.items.length, 2);
+    assert.notEqual(migrated.items[0].id, migrated.items[1].id);
+    assert.deepEqual(migrated.deletedCollections, []);
+
+    const corruptRecovered = persistenceModule.migrateSimpanInStoreState(
+      "corrupt-payload",
+      0,
+      storeModule.SYSTEM_COLLECTION,
+      {
+        darkMode: false,
+        homeTitle: ["Simpan sekarang.", "Temukan kapan saja."],
+        cloudSyncEnabled: false,
+        autoExtractMetadata: true,
+        notificationsEnabled: false,
+        lastCloudSyncAt: null,
+      }
+    );
+    assert.equal(corruptRecovered.isOnboarded, false);
+    assert.equal(corruptRecovered.collections.length, 1);
+    assert.equal(corruptRecovered.items.length, 0);
   });
 });

@@ -2,7 +2,7 @@ import React from "react";
 import { View, Text, StyleSheet, Pressable, Animated } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Pin, Clock, Check } from "lucide-react-native";
-import { SavedItem } from "../../types/models";
+import { Collection, SavedItem } from "../../types/models";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { LinkThumbnail } from "./LinkThumbnail";
@@ -19,16 +19,18 @@ export interface ItemLayoutRect {
 
 export interface FigmaItemCardProps {
   item: SavedItem;
-  onPress: () => void;
-  onLongPress?: (rect: ItemLayoutRect) => void;
+  collection?: Collection;
+  onPress: (item: SavedItem) => void;
+  onLongPress?: (rect: ItemLayoutRect, item: SavedItem) => void;
   showCollection?: boolean;
   layout?: "grid" | "horizontal";
   selectionMode?: boolean;
   isSelected?: boolean;
 }
 
-export function FigmaItemCard({
+export const FigmaItemCard = React.memo(function FigmaItemCard({
   item,
+  collection: collectionProp,
   onPress,
   onLongPress,
   showCollection = true,
@@ -41,25 +43,34 @@ export function FigmaItemCard({
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
-  const handlePressIn = () => {
+  const handlePressIn = React.useCallback(() => {
     Animated.spring(scaleAnim, {
       toValue: 0.94,
       useNativeDriver: true,
       tension: 120,
       friction: 6,
     }).start();
-  };
+  }, [scaleAnim]);
 
-  const handlePressOut = () => {
+  const handlePressOut = React.useCallback(() => {
     Animated.spring(scaleAnim, {
       toValue: 1,
       useNativeDriver: true,
       tension: 80,
       friction: 6,
     }).start();
-  };
-  const collections = useSimpanInStore((state) => state.collections);
-  const collection = collections.find((c) => c.id === item.collectionId);
+  }, [scaleAnim]);
+
+  const storeCollection = useSimpanInStore(
+    React.useCallback(
+      (state) =>
+        showCollection && collectionProp === undefined
+          ? state.collections.find((c) => c.id === item.collectionId)
+          : undefined,
+      [showCollection, collectionProp, item.collectionId]
+    )
+  );
+  const collection = collectionProp ?? storeCollection;
 
   const deadlineInfo = React.useMemo(() => {
     if (!item.deadline) return null;
@@ -71,29 +82,39 @@ export function FigmaItemCard({
     [item.source, item.url]
   );
 
-  const handlePress = () => {
-    Haptics.selectionAsync();
-    onPress();
-  };
+  const formattedCreatedDate = React.useMemo(
+    () =>
+      new Date(item.createdAt).toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+    [item.createdAt]
+  );
 
-  const handleLongPress = () => {
+  const handlePress = React.useCallback(() => {
+    Haptics.selectionAsync();
+    onPress(item);
+  }, [onPress, item]);
+
+  const handleLongPress = React.useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (onLongPress) {
       if (cardRef.current && cardRef.current.measureInWindow) {
         cardRef.current.measureInWindow(
           (x: number, y: number, width: number, height: number) => {
             if (width > 0 && height > 0) {
-              onLongPress({ x, y, width, height });
+              onLongPress({ x, y, width, height }, item);
             } else {
-              onLongPress({ x: 0, y: 0, width: 0, height: 0 });
+              onLongPress({ x: 0, y: 0, width: 0, height: 0 }, item);
             }
           }
         );
       } else {
-        onLongPress({ x: 0, y: 0, width: 0, height: 0 });
+        onLongPress({ x: 0, y: 0, width: 0, height: 0 }, item);
       }
     }
-  };
+  }, [onLongPress, item]);
 
   const cardBorderColor = selectionMode && isSelected
     ? "#F7CB54"
@@ -212,11 +233,7 @@ export function FigmaItemCard({
                 </View>
               ) : (
                 <Text style={[styles.dateText, { color: theme.textMuted }]}>
-                  {new Date(item.createdAt).toLocaleDateString("id-ID", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  })}
+                  {formattedCreatedDate}
                 </Text>
               )}
             </View>
@@ -347,7 +364,7 @@ export function FigmaItemCard({
       </Pressable>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   horizontalWrap: {

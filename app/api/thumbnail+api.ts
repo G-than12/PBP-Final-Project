@@ -1,6 +1,37 @@
-import { isFetchableUrl, isPrivateOrBlockedHost, normalizeUrl } from "../../src/utils/metadataParser";
+import { isFetchableUrl, normalizeUrl } from "../../src/utils/metadataParser";
+import {
+  InvalidUrlError,
+  PayloadTooLargeError,
+  SsrfBlockedError,
+  readResponseBytesWithLimit,
+  safeServerFetch,
+} from "../../src/server/ssrfGuard";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_RASTER_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+]);
+
+function looksLikeMarkupOrSvg(bytes: Uint8Array): boolean {
+  const sampleLen = Math.min(bytes.byteLength, 256);
+  let head = "";
+  for (let i = 0; i < sampleLen; i += 1) {
+    head += String.fromCharCode(bytes[i]);
+  }
+  const normalized = head.trimStart().toLowerCase();
+  return (
+    normalized.startsWith("<svg") ||
+    normalized.startsWith("<?xml") ||
+    normalized.startsWith("<!doctype html") ||
+    normalized.startsWith("<html") ||
+    normalized.startsWith("<script")
+  );
+}
 
 export async function GET(request: Request): Promise<Response> {
   const controller = new AbortController();
@@ -14,18 +45,12 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const normalized = normalizeUrl(targetRaw);
-    const parsed = new URL(normalized);
-    if (isPrivateOrBlockedHost(parsed.hostname)) {
-      return Response.json({ error: "Host tidak diizinkan" }, { status: 403 });
-    }
-
-    const upstream = await fetch(normalized, {
+    const { response: upstream } = await safeServerFetch(normalized, {
       signal: controller.signal,
-      redirect: "follow",
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        Accept: "image/avif,image/webp,image/apng,image/jpeg,image/png,image/gif,*/*;q=0.8",
       },
     });
 
@@ -33,40 +58,48 @@ export async function GET(request: Request): Promise<Response> {
       return Response.json({ error: "Gagal mengambil gambar" }, { status: 502 });
     }
 
-    if (upstream.url) {
+    const contentType =
+      upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "";
+    if (!ALLOWED_RASTER_IMAGE_MIMES.has(contentType)) {
       try {
-        const finalHost = new URL(upstream.url).hostname;
-        if (isPrivateOrBlockedHost(finalHost)) {
-          return Response.json({ error: "Host tidak diizinkan" }, { status: 403 });
-        }
+        await upstream.body?.cancel?.();
       } catch {
-        return Response.json({ error: "URL akhir tidak valid" }, { status: 400 });
+        // ignore cancel error
       }
+      return Response.json({ error: "Tipe gambar tidak didukung" }, { status: 415 });
     }
 
-    const contentType = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "";
-    if (!contentType.startsWith("image/")) {
-      return Response.json({ error: "Konten bukan gambar" }, { status: 415 });
+    const bytes = await readResponseBytesWithLimit(upstream, MAX_IMAGE_BYTES);
+    if (bytes.byteLength === 0 || looksLikeMarkupOrSvg(bytes)) {
+      return Response.json(
+        { error: bytes.byteLength === 0 ? "Ukuran gambar tidak valid" : "Konten gambar tidak valid" },
+        { status: bytes.byteLength === 0 ? 413 : 415 }
+      );
     }
 
-    const contentLength = Number(upstream.headers.get("content-length") || "0");
-    if (contentLength > MAX_IMAGE_BYTES) {
-      return Response.json({ error: "Ukuran gambar terlalu besar" }, { status: 413 });
-    }
+    const bodyBytes = new Uint8Array(bytes.byteLength);
+    bodyBytes.set(bytes);
 
-    const buffer = await upstream.arrayBuffer();
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_IMAGE_BYTES) {
-      return Response.json({ error: "Ukuran gambar tidak valid" }, { status: 413 });
-    }
-
-    return new Response(buffer, {
+    return new Response(bodyBytes, {
       status: 200,
       headers: {
         "Content-Type": contentType,
         "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-origin",
       },
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) {
+      return Response.json({ error: "Host tidak diizinkan" }, { status: 403 });
+    }
+    if (err instanceof InvalidUrlError) {
+      return Response.json({ error: "URL gambar tidak valid" }, { status: 400 });
+    }
+    if (err instanceof PayloadTooLargeError) {
+      return Response.json({ error: "Ukuran gambar terlalu besar" }, { status: 413 });
+    }
     return Response.json({ error: "Gagal memproses thumbnail" }, { status: 500 });
   } finally {
     clearTimeout(timeout);

@@ -1,15 +1,13 @@
 
-import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Animated,
-  PanResponder,
   Easing,
   Platform,
-  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,11 +21,9 @@ import { NeoButton } from "../src/components/ui/NeoButton";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { safeBack } from "../src/utils/navigation";
 import { resolveItemPlatform } from "../src/utils/metadataParser";
-
-function toLocalDateKey(ts: number): string {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+import { formatLocalDateKey } from "../src/hooks/useCalendarNavigation";
+import { useSwipeDeck } from "../src/hooks/useSwipeDeck";
+import { useCollectionStats } from "../src/hooks/useCollectionStats";
 
 function buildFocusSessionIds<
   T extends { id: string; collectionId: string; createdAt?: number; deadline?: number | null; isReviewed: boolean }
@@ -39,8 +35,8 @@ function buildFocusSessionIds<
   if (dateKey) {
     pool = pool.filter(
       (i) =>
-        (i.createdAt && toLocalDateKey(i.createdAt) === dateKey) ||
-        (i.deadline && toLocalDateKey(i.deadline) === dateKey)
+        (i.createdAt && formatLocalDateKey(i.createdAt) === dateKey) ||
+        (i.deadline && formatLocalDateKey(i.deadline) === dateKey)
     );
   }
   const unreviewed = pool.filter((i) => !i.isReviewed);
@@ -227,25 +223,25 @@ export default function FocusModeScreen() {
 
   const items = useSimpanInStore((state) => state.items);
   const collections = useSimpanInStore((state) => state.collections);
+  const collectionStats = useCollectionStats();
   const toggleReviewed = useSimpanInStore((state) => state.toggleReviewed);
   const markLinksReviewed = useSimpanInStore((state) => state.markLinksReviewed);
 
+  const filterKey = `${collectionId ?? ""}::${dateKey ?? ""}`;
   // Snapshot antrean sesi Mode Fokus sekali saat masuk (atau saat filter berubah)
   // agar menandai item sebagai ditinjau tidak memicu fallback ke seluruh koleksi di tengah sesi.
   const [sessionIds, setSessionIds] = useState<string[]>(() =>
     buildFocusSessionIds(items, collectionId, dateKey)
   );
-  const prevFilterRef = useRef(`${collectionId ?? ""}::${dateKey ?? ""}`);
+  const prevFilterRef = useRef(filterKey);
 
   useEffect(() => {
-    const key = `${collectionId ?? ""}::${dateKey ?? ""}`;
-    if (prevFilterRef.current !== key) {
-      prevFilterRef.current = key;
+    if (prevFilterRef.current !== filterKey) {
+      prevFilterRef.current = filterKey;
       setSessionIds(buildFocusSessionIds(items, collectionId, dateKey));
-      setCurrentIndex(0);
       setReviewedIds([]);
     }
-  }, [collectionId, dateKey, items]);
+  }, [filterKey, collectionId, dateKey, items]);
 
   const queue = useMemo(() => {
     const byId = new Map(items.map((i) => [i.id, i]));
@@ -254,144 +250,37 @@ export default function FocusModeScreen() {
       .filter((i): i is (typeof items)[number] => Boolean(i));
   }, [sessionIds, items]);
 
-  const { width: windowWidth } = useWindowDimensions();
-  const offscreenX = Math.max(420, Math.round(windowWidth * 1.1));
-  const useNative = Platform.OS !== "web";
-
-  const [currentIndex, setCurrentIndex] = useState(0);
   const [reviewedIds, setReviewedIds] = useState<string[]>([]);
 
-  const panX = useRef(new Animated.Value(0)).current;
-  const backRevealAnim = useRef(new Animated.Value(1)).current;
-  const isAnimatingRef = useRef(false);
-  const transitionDirRef = useRef<"init" | "next" | "prev">("init");
-  const offscreenXRef = useRef(offscreenX);
-  const currentIndexRef = useRef(0);
-  const currentItemRef = useRef<(typeof queue)[number] | undefined>(undefined);
-  offscreenXRef.current = offscreenX;
-  currentIndexRef.current = currentIndex;
-  currentItemRef.current = queue[currentIndex];
-
-  useLayoutEffect(() => {
-    panX.stopAnimation();
-    backRevealAnim.stopAnimation();
-    panX.setValue(0);
-    isAnimatingRef.current = false;
-
-    if (transitionDirRef.current === "next" || transitionDirRef.current === "prev") {
-      backRevealAnim.setValue(0);
-      Animated.timing(backRevealAnim, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: useNative,
-      }).start();
-    } else {
-      backRevealAnim.setValue(1);
-    }
-  }, [currentIndex, panX, backRevealAnim, useNative]);
-
-  useEffect(() => {
-    transitionDirRef.current = "init";
-  }, [currentIndex]);
-
-  const triggerNext = (direction: -1 | 1 = -1, fromSwipe = false) => {
-    const activeItem = currentItemRef.current;
-    if (isAnimatingRef.current || !activeItem) return;
-    isAnimatingRef.current = true;
-    Haptics.selectionAsync();
-    if (!activeItem.isReviewed) {
-      toggleReviewed(activeItem.id);
-      setReviewedIds((prev) => [...prev, activeItem.id]);
-    }
-    Animated.timing(panX, {
-      toValue: direction * offscreenXRef.current,
-      duration: fromSwipe ? 160 : 210,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
-    }).start(({ finished }) => {
-      if (!finished) {
-        isAnimatingRef.current = false;
-        return;
+  const handleAdvanceItem = useCallback(
+    (activeItem: (typeof items)[number]) => {
+      Haptics.selectionAsync();
+      if (!activeItem.isReviewed) {
+        toggleReviewed(activeItem.id);
+        setReviewedIds((prev) => [...prev, activeItem.id]);
       }
-      transitionDirRef.current = "next";
-      setCurrentIndex((i) => i + 1);
-    });
-  };
+    },
+    [toggleReviewed]
+  );
 
-  const triggerPrev = (fromSwipe = false) => {
-    if (isAnimatingRef.current || currentIndexRef.current <= 0) return;
-    isAnimatingRef.current = true;
-    Haptics.selectionAsync();
-    Animated.timing(panX, {
-      toValue: offscreenXRef.current,
-      duration: fromSwipe ? 160 : 210,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
-    }).start(({ finished }) => {
-      if (!finished) {
-        isAnimatingRef.current = false;
-        return;
-      }
-      transitionDirRef.current = "prev";
-      setCurrentIndex((i) => Math.max(0, i - 1));
-    });
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gesture) =>
-        !isAnimatingRef.current &&
-        Math.abs(gesture.dx) > 8 &&
-        Math.abs(gesture.dx) > Math.abs(gesture.dy),
-      onPanResponderMove: (_, gesture) => {
-        if (currentIndexRef.current === 0 && gesture.dx > 0) {
-          // Kartu pertama tidak punya kartu sebelumnya: beri efek tahan (rubber-band)
-          panX.setValue(gesture.dx * 0.22);
-          return;
-        }
-        panX.setValue(gesture.dx);
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (gesture.dx < -85 || gesture.vx < -0.55) {
-          triggerNext(-1, true);
-        } else if (
-          currentIndexRef.current > 0 &&
-          (gesture.dx > 85 || gesture.vx > 0.55)
-        ) {
-          triggerPrev(true);
-        } else {
-          Animated.spring(panX, {
-            toValue: 0,
-            tension: 120,
-            friction: 14,
-            overshootClamping: true,
-            useNativeDriver: Platform.OS !== "web",
-          }).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        Animated.spring(panX, {
-          toValue: 0,
-          tension: 120,
-          friction: 14,
-          overshootClamping: true,
-          useNativeDriver: Platform.OS !== "web",
-        }).start();
-      },
-    })
-  ).current;
-
-  const nextPeekProgress = panX.interpolate({
-    inputRange: [-240, 0, 240],
-    outputRange: [1, 0, 0],
-    extrapolate: "clamp",
-  });
-
-  const prevPeekProgress = panX.interpolate({
-    inputRange: [-240, 0, 240],
-    outputRange: [0, 0, 1],
-    extrapolate: "clamp",
+  const {
+    currentIndex,
+    currentItem,
+    prevItem,
+    nextItem,
+    isCompleted,
+    panX,
+    backRevealAnim,
+    nextPeekProgress,
+    prevPeekProgress,
+    panHandlers,
+    isAnimatingRef,
+    triggerNext,
+    triggerPrev,
+  } = useSwipeDeck({
+    items: queue,
+    onAdvanceItem: handleAdvanceItem,
+    resetKey: filterKey,
   });
 
   if (queue.length === 0) {
@@ -409,9 +298,7 @@ export default function FocusModeScreen() {
     );
   }
 
-  const isCompleted = currentIndex >= queue.length;
-
-  if (isCompleted) {
+  if (isCompleted || !currentItem) {
     return (
       <FocusCompletionView
         totalCount={queue.length}
@@ -427,16 +314,13 @@ export default function FocusModeScreen() {
     );
   }
 
-  const currentItem = queue[currentIndex];
-  const prevItem = currentIndex > 0 ? queue[currentIndex - 1] : null;
-  const nextItem = currentIndex < queue.length - 1 ? queue[currentIndex + 1] : null;
   const collection =
-    collections.find((c) => c.id === currentItem.collectionId) || collections[0];
+    collectionStats.collectionById.get(currentItem.collectionId) || collections[0];
   const prevCollection = prevItem
-    ? collections.find((c) => c.id === prevItem.collectionId) || collections[0]
+    ? collectionStats.collectionById.get(prevItem.collectionId) || collections[0]
     : null;
   const nextCollection = nextItem
-    ? collections.find((c) => c.id === nextItem.collectionId) || collections[0]
+    ? collectionStats.collectionById.get(nextItem.collectionId) || collections[0]
     : null;
   const hasPrev = Boolean(prevItem && prevCollection);
 
@@ -505,7 +389,10 @@ export default function FocusModeScreen() {
   };
 
   const handleNext = () => triggerNext(-1);
-  const handlePrev = () => triggerPrev();
+  const handlePrev = () => {
+    Haptics.selectionAsync();
+    triggerPrev();
+  };
 
   const handleCardPress = () => {
     if (isAnimatingRef.current) return;
@@ -652,7 +539,7 @@ export default function FocusModeScreen() {
 
         {/* Front Active Card matching Image 1 */}
         <Animated.View
-          {...panResponder.panHandlers}
+          {...panHandlers}
           style={[
             styles.frontCardAnimatedWrap,
             {

@@ -10,7 +10,7 @@ interface NeoCardProps {
   noShadow?: boolean;
 }
 
-export function NeoCard({ children, style, color, noShadow = false }: NeoCardProps) {
+export const NeoCard = React.memo(function NeoCard({ children, style, color, noShadow = false }: NeoCardProps) {
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
@@ -29,7 +29,7 @@ export function NeoCard({ children, style, color, noShadow = false }: NeoCardPro
       {children}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

@@ -8,11 +8,10 @@ import {
   Switch,
   ActivityIndicator,
 } from "react-native";
-import { useRouter, useFocusEffect } from "expo-router";
+import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
-  ChevronLeft,
   Cloud,
   CloudOff,
   RefreshCw,
@@ -23,20 +22,20 @@ import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
-import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
+import { NeoHeader } from "../../src/components/ui/NeoHeader";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 import { getErrorMessage } from "../../src/utils/errors";
 import { showNeoToast } from "../../src/store/useToastStore";
 import { getConfiguredSupabaseUrl, isSupabaseConfigured } from "../../src/lib/supabase";
+import { runFullCloudSync } from "../../src/services/cloudSyncCoordinator";
+import { useSupabaseAccount } from "../../src/hooks/useSupabaseAccount";
 import {
-  SupabaseUserInfo,
-  getCurrentSupabaseUser,
-} from "../../src/services/supabaseSync";
-import {
-  runFullCloudSync,
-  signOutAndClearLocalWorkspace,
-} from "../../src/services/cloudSyncCoordinator";
+  SettingsSection,
+  SignOutConfirmModal,
+  formatSettingsTimestamp,
+  settingsSharedStyles,
+} from "../../src/components/settings/SettingsShared";
 
 export default function CloudSyncScreen() {
   const router = useRouter();
@@ -52,31 +51,15 @@ export default function CloudSyncScreen() {
     (state) => state.prepareWorkspaceForAuthenticatedUser
   );
 
-  const [user, setUser] = useState<SupabaseUserInfo | null>(null);
+  const { accountUser: user, signOutAccount } = useSupabaseAccount();
   const [isSyncing, setIsSyncing] = useState(false);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
 
-  const lastSyncTime = settings.lastCloudSyncAt
-    ? new Date(settings.lastCloudSyncAt).toLocaleString("id-ID", {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "Belum pernah";
-
+  const lastSyncTime = formatSettingsTimestamp(settings.lastCloudSyncAt);
   const latestQueueError =
     pendingSyncQueue.find((m) => Boolean(m.lastError))?.lastError || null;
 
-  useFocusEffect(
-    useCallback(() => {
-      getCurrentSupabaseUser()
-        .then((u) => setUser(u))
-        .catch(() => setUser(null));
-    }, [])
-  );
-
-  const runFullSync = async () => {
+  const runFullSync = useCallback(async () => {
     setIsSyncing(true);
     try {
       const merged = await runFullCloudSync({ enableCloudSync: true });
@@ -95,19 +78,12 @@ export default function CloudSyncScreen() {
     } finally {
       setIsSyncing(false);
     }
-  };
+  }, []);
 
-  const handleConfirmSignOut = async () => {
-    Haptics.selectionAsync();
+  const handleConfirmSignOut = useCallback(async () => {
     setShowSignOutConfirm(false);
-    await signOutAndClearLocalWorkspace();
-    setUser(null);
-    showNeoToast({
-      message: "Berhasil keluar dari akun",
-      tone: "info",
-      durationMs: 2600,
-    });
-  };
+    await signOutAccount();
+  }, [signOutAccount]);
 
   const handleToggleSync = (val: boolean) => {
     Haptics.selectionAsync();
@@ -155,231 +131,209 @@ export default function CloudSyncScreen() {
   return (
     <SafeAreaView
       edges={["top"]}
-      style={[styles.container, { backgroundColor: theme.background }]}
+      style={[settingsSharedStyles.container, { backgroundColor: theme.background }]}
     >
       <ScreenEntrance>
-      {/* Top App Bar */}
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <TouchableOpacity
-          style={[
-            styles.backBtn,
-            { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-          ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            safeBack(router, "/settings");
-          }}
-          accessibilityLabel="Kembali"
+        <NeoHeader
+          title="Sinkronisasi Cloud"
+          onBack={() => safeBack(router, "/settings")}
+        />
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={settingsSharedStyles.scrollContent}
         >
-          <ChevronLeft size={22} color={theme.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>
-          Sinkronisasi Cloud
-        </Text>
-        <View style={styles.headerRightSpace} />
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Hero Concept Card */}
-        <NeoCard
-          color={cloudSyncEnabled ? "#A6E3D1" : "#FFE7A3"}
-          style={styles.heroCard}
-        >
-          <View style={styles.heroRow}>
-            <View style={styles.heroIconCircle}>
-              {cloudSyncEnabled ? (
-                <Cloud size={28} color="#000000" strokeWidth={2.2} />
-              ) : (
-                <CloudOff size={28} color="#000000" strokeWidth={2.2} />
-              )}
-            </View>
-            <View style={styles.heroTextCol}>
-              <Text style={styles.heroTitle}>
-                {cloudSyncEnabled
-                  ? "Sinkronisasi Aktif"
-                  : "Offline & Aman di HP"}
-              </Text>
-              <Text style={styles.heroSubtitle}>
-                {cloudSyncEnabled
-                  ? "Data disinkronkan secara aman."
-                  : "Semua koleksi dan link tersimpan di memorimu tanpa perlu internet."}
-              </Text>
-            </View>
-          </View>
-        </NeoCard>
-
-        {/* Account Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            AKUN SIMPANIN
-          </Text>
-
-          {!isSupabaseConfigured ? (
-            <NeoCard color={theme.card} style={styles.cardBox}>
-              <Text style={[styles.toggleTitle, { color: theme.text }]}>
-                Konfigurasi Cloud Diperlukan
-              </Text>
-              <Text style={[styles.toggleSubtitle, { color: theme.textMuted, marginTop: 4 }]}>
-                Tambahkan konfigurasi cloud di file .env untuk mengaktifkan login & sinkronisasi antar perangkat.
-              </Text>
-            </NeoCard>
-          ) : user ? (
-            <NeoCard color={theme.card} style={styles.cardBox}>
-              <View style={styles.accountRow}>
-                <View style={styles.accountBadge}>
-                  <UserCheck size={18} color="#000000" />
-                </View>
-                <View style={styles.toggleLeft}>
-                  <Text style={[styles.toggleTitle, { color: theme.text }]}>
-                    Terhubung ke Cloud
-                  </Text>
-                  <Text style={[styles.toggleSubtitle, { color: theme.textMuted }]} numberOfLines={1}>
-                    {user.email}
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setShowSignOutConfirm(true);
-                  }}
-                  style={[styles.logoutBtn, { borderColor: isDark ? "#4A4640" : "#000000" }]}
-                >
-                  <LogOut size={15} color="#EF4444" />
-                  <Text style={styles.logoutBtnText}>Keluar</Text>
-                </TouchableOpacity>
+          {/* Hero Concept Card */}
+          <NeoCard
+            color={cloudSyncEnabled ? "#A6E3D1" : "#FFE7A3"}
+            style={styles.heroCard}
+          >
+            <View style={styles.heroRow}>
+              <View style={styles.heroIconCircle}>
+                {cloudSyncEnabled ? (
+                  <Cloud size={28} color="#000000" strokeWidth={2.2} />
+                ) : (
+                  <CloudOff size={28} color="#000000" strokeWidth={2.2} />
+                )}
               </View>
-            </NeoCard>
-          ) : (
-            <NeoCard color={theme.card} style={styles.cardBox}>
-              <Text style={[styles.toggleTitle, { color: theme.text }]}>
-                Belum Masuk ke Akun
-              </Text>
-              <Text style={[styles.toggleSubtitle, { color: theme.textMuted, marginTop: 4, marginBottom: 14 }]}>
-                Masuk atau daftar akun SimpanIn untuk menyinkronkan koleksi dan link kamu ke cloud.
-              </Text>
-              <NeoButton
-                variant="primary"
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  router.push("/auth");
-                }}
-              >
-                Masuk / Daftar Akun →
-              </NeoButton>
-            </NeoCard>
-          )}
-        </View>
-
-        {/* Sync Controls Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            PENGATURAN KONEKSI
-          </Text>
-
-          <NeoCard color={theme.card} style={styles.cardBox}>
-            {/* Toggle Row */}
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleLeft}>
-                <Text style={[styles.toggleTitle, { color: theme.text }]}>
-                  Aktifkan Sinkronisasi Cloud
+              <View style={styles.heroTextCol}>
+                <Text style={styles.heroTitle}>
+                  {cloudSyncEnabled
+                    ? "Sinkronisasi Aktif"
+                    : "Offline & Aman di HP"}
                 </Text>
-                <Text style={[styles.toggleSubtitle, { color: theme.textMuted }]}>
-                  Cadangkan data secara otomatis saat terhubung ke internet
+                <Text style={styles.heroSubtitle}>
+                  {cloudSyncEnabled
+                    ? "Data disinkronkan secara aman."
+                    : "Semua koleksi dan link tersimpan di memorimu tanpa perlu internet."}
                 </Text>
               </View>
-              <Switch
-                value={cloudSyncEnabled}
-                onValueChange={handleToggleSync}
-                trackColor={{ false: "#E5E1D8", true: "#A6E3D1" }}
-                thumbColor={cloudSyncEnabled ? "#000000" : "#FFFFFF"}
-              />
-            </View>
-
-            <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-            {/* Sync Status Row */}
-            <View style={styles.statusRow}>
-              <Text style={[styles.statusLabel, { color: theme.textMuted }]}>
-                Terakhir disinkronkan
-              </Text>
-              <Text style={[styles.statusValue, { color: theme.text }]}>
-                {lastSyncTime}
-              </Text>
-            </View>
-
-            {/* Offline Queue Status Row */}
-            <View style={styles.statusRow}>
-              <Text style={[styles.statusLabel, { color: theme.textMuted }]}>
-                Antrean offline
-              </Text>
-              <Text
-                style={[
-                  styles.statusValue,
-                  {
-                    color:
-                      pendingSyncQueue.length > 0
-                        ? isDark
-                          ? "#F4C430"
-                          : "#9A6700"
-                        : theme.text,
-                  },
-                ]}
-              >
-                {pendingSyncQueue.length > 0
-                  ? `${pendingSyncQueue.length} menunggu retry`
-                  : "Bersih"}
-              </Text>
-            </View>
-
-            {latestQueueError && pendingSyncQueue.length > 0 && (
-              <Text
-                style={[styles.queueErrorNote, { color: "#EF4444" }]}
-                numberOfLines={2}
-              >
-                Catatan terakhir: {latestQueueError}
-              </Text>
-            )}
-
-            {/* Manual Sync Trigger */}
-            <View style={styles.syncBtnContainer}>
-              <NeoButton
-                variant="yellow"
-                onPress={handleManualSync}
-                disabled={isSyncing}
-                icon={
-                  isSyncing ? (
-                    <ActivityIndicator size="small" color="#000000" />
-                  ) : (
-                    <RefreshCw size={18} color="#000000" />
-                  )
-                }
-              >
-                {isSyncing ? "Menyelaraskan..." : "Sinkronkan Sekarang"}
-              </NeoButton>
             </View>
           </NeoCard>
-        </View>
 
-        <Text style={[styles.footerNote, { color: theme.textMuted }]}>
-          Data selalu disimpan lebih dulu di perangkat agar tetap cepat dibuka saat offline, lalu disinkronkan saat internet tersedia.
-        </Text>
-      </ScrollView>
+          <SettingsSection title="AKUN SIMPANIN" theme={theme}>
+            {!isSupabaseConfigured ? (
+              <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+                <Text style={[styles.toggleTitle, { color: theme.text }]}>
+                  Konfigurasi Cloud Diperlukan
+                </Text>
+                <Text
+                  style={[
+                    styles.toggleSubtitle,
+                    { color: theme.textMuted, marginTop: 4 },
+                  ]}
+                >
+                  Tambahkan konfigurasi cloud di file .env untuk mengaktifkan login & sinkronisasi antar perangkat.
+                </Text>
+              </NeoCard>
+            ) : user ? (
+              <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+                <View style={styles.accountRow}>
+                  <View style={styles.accountBadge}>
+                    <UserCheck size={18} color="#000000" />
+                  </View>
+                  <View style={styles.toggleLeft}>
+                    <Text style={[styles.toggleTitle, { color: theme.text }]}>
+                      Terhubung ke Cloud
+                    </Text>
+                    <Text
+                      style={[styles.toggleSubtitle, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {user.email}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setShowSignOutConfirm(true);
+                    }}
+                    style={[
+                      styles.logoutBtn,
+                      { borderColor: isDark ? "#4A4640" : "#000000" },
+                    ]}
+                  >
+                    <LogOut size={15} color="#EF4444" />
+                    <Text style={styles.logoutBtnText}>Keluar</Text>
+                  </TouchableOpacity>
+                </View>
+              </NeoCard>
+            ) : (
+              <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+                <Text style={[styles.toggleTitle, { color: theme.text }]}>
+                  Belum Masuk ke Akun
+                </Text>
+                <Text
+                  style={[
+                    styles.toggleSubtitle,
+                    { color: theme.textMuted, marginTop: 4, marginBottom: 14 },
+                  ]}
+                >
+                  Masuk atau daftar akun SimpanIn untuk menyinkronkan koleksi dan link kamu ke cloud.
+                </Text>
+                <NeoButton
+                  variant="primary"
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    router.push("/auth");
+                  }}
+                >
+                  Masuk / Daftar Akun →
+                </NeoButton>
+              </NeoCard>
+            )}
+          </SettingsSection>
+
+          <SettingsSection title="PENGATURAN KONEKSI" theme={theme}>
+            <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+              <View style={styles.toggleRow}>
+                <View style={styles.toggleLeft}>
+                  <Text style={[styles.toggleTitle, { color: theme.text }]}>
+                    Aktifkan Sinkronisasi Cloud
+                  </Text>
+                  <Text style={[styles.toggleSubtitle, { color: theme.textMuted }]}>
+                    Cadangkan data secara otomatis saat terhubung ke internet
+                  </Text>
+                </View>
+                <Switch
+                  value={cloudSyncEnabled}
+                  onValueChange={handleToggleSync}
+                  trackColor={{ false: "#E5E1D8", true: "#A6E3D1" }}
+                  thumbColor={cloudSyncEnabled ? "#000000" : "#FFFFFF"}
+                />
+              </View>
+
+              <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+              <View style={styles.statusRow}>
+                <Text style={[styles.statusLabel, { color: theme.textMuted }]}>
+                  Terakhir disinkronkan
+                </Text>
+                <Text style={[styles.statusValue, { color: theme.text }]}>
+                  {lastSyncTime}
+                </Text>
+              </View>
+
+              <View style={styles.statusRow}>
+                <Text style={[styles.statusLabel, { color: theme.textMuted }]}>
+                  Antrean offline
+                </Text>
+                <Text
+                  style={[
+                    styles.statusValue,
+                    {
+                      color:
+                        pendingSyncQueue.length > 0
+                          ? isDark
+                            ? "#F4C430"
+                            : "#9A6700"
+                          : theme.text,
+                    },
+                  ]}
+                >
+                  {pendingSyncQueue.length > 0
+                    ? `${pendingSyncQueue.length} menunggu retry`
+                    : "Bersih"}
+                </Text>
+              </View>
+
+              {latestQueueError && pendingSyncQueue.length > 0 && (
+                <Text
+                  style={[styles.queueErrorNote, { color: "#EF4444" }]}
+                  numberOfLines={2}
+                >
+                  Catatan terakhir: {latestQueueError}
+                </Text>
+              )}
+
+              <View style={styles.syncBtnContainer}>
+                <NeoButton
+                  variant="yellow"
+                  onPress={handleManualSync}
+                  disabled={isSyncing}
+                  icon={
+                    isSyncing ? (
+                      <ActivityIndicator size="small" color="#000000" />
+                    ) : (
+                      <RefreshCw size={18} color="#000000" />
+                    )
+                  }
+                >
+                  {isSyncing ? "Menyelaraskan..." : "Sinkronkan Sekarang"}
+                </NeoButton>
+              </View>
+            </NeoCard>
+          </SettingsSection>
+
+          <Text style={[settingsSharedStyles.footerNote, { color: theme.textMuted }]}>
+            Data selalu disimpan lebih dulu di perangkat agar tetap cepat dibuka saat offline, lalu disinkronkan saat internet tersedia.
+          </Text>
+        </ScrollView>
       </ScreenEntrance>
 
-      <NeoConfirmModal
+      <SignOutConfirmModal
         visible={showSignOutConfirm}
-        title="Keluar dari akun?"
-        message={
-          pendingSyncQueue.length > 0
-            ? `Masih ada ${pendingSyncQueue.length} perubahan yang belum tersinkron ke cloud. Jika keluar sekarang, data lokal di perangkat ini akan dikosongkan.`
-            : "Data koleksimu tetap aman tersimpan di cloud. Data lokal di perangkat ini akan dikosongkan hingga kamu masuk kembali."
-        }
-        confirmText="Ya, Keluar"
-        cancelText="Batal"
-        isDestructive
+        pendingCount={pendingSyncQueue.length}
         onConfirm={handleConfirmSignOut}
         onCancel={() => setShowSignOutConfirm(false)}
       />
@@ -388,42 +342,6 @@ export default function CloudSyncScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    height: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
-    borderWidth: 2,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "900",
-    letterSpacing: -0.3,
-  },
-  headerRightSpace: {
-    width: 42,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
-  },
   heroCard: {
     padding: 16,
     marginBottom: 20,
@@ -457,19 +375,6 @@ const styles = StyleSheet.create({
     color: "#2B2927",
     marginTop: 4,
     lineHeight: 16,
-  },
-  section: {
-    marginBottom: 22,
-  },
-  sectionHeading: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.6,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-  cardBox: {
-    padding: 16,
   },
   toggleRow: {
     flexDirection: "row",
@@ -515,14 +420,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     lineHeight: 16,
   },
-  footerNote: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: "500",
-    textAlign: "center",
-    paddingHorizontal: 12,
-    marginTop: 4,
-  },
   accountRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -551,22 +448,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     color: "#EF4444",
-  },
-  authInput: {
-    borderWidth: 2,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13.5,
-    fontWeight: "600",
-    marginBottom: 10,
-  },
-  switchAuthBtn: {
-    marginTop: 12,
-    alignItems: "center",
-  },
-  switchAuthText: {
-    fontSize: 12.5,
-    fontWeight: "700",
   },
 });

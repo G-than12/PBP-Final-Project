@@ -15,6 +15,60 @@ import {
   parseTimestampMs,
 } from "../utils/syncMerge";
 
+const OAUTH_PENDING_KEY = "simpanin_oauth_pending_v1";
+let nativeOAuthFlowPending = false;
+const inflightCodeExchanges = new Map<string, Promise<SupabaseUserInfo | null>>();
+
+function markOAuthFlowInitiated(): void {
+  nativeOAuthFlowPending = true;
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    try {
+      window.sessionStorage?.setItem(OAUTH_PENDING_KEY, String(Date.now()));
+    } catch {
+      // ignore sessionStorage failure
+    }
+  }
+}
+
+function consumeOAuthFlowInitiated(): boolean {
+  const wasNativePending = nativeOAuthFlowPending;
+  nativeOAuthFlowPending = false;
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage?.getItem(OAUTH_PENDING_KEY);
+      if (raw) {
+        window.sessionStorage?.removeItem(OAUTH_PENDING_KEY);
+        const ts = Number(raw);
+        return Number.isFinite(ts) && Date.now() - ts <= 15 * 60 * 1000;
+      }
+    } catch {
+      // ignore sessionStorage failure
+    }
+  }
+  return wasNativePending;
+}
+
+function clearOAuthFlowInitiated(): void {
+  nativeOAuthFlowPending = false;
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    try {
+      window.sessionStorage?.removeItem(OAUTH_PENDING_KEY);
+    } catch {
+      // ignore sessionStorage failure
+    }
+  }
+}
+
+function safeToIsoString(ms: number): string {
+  const safeMs =
+    typeof ms === "number" &&
+    Number.isFinite(ms) &&
+    Math.abs(ms) <= 8_640_000_000_000_000
+      ? ms
+      : Date.now();
+  return new Date(safeMs).toISOString();
+}
+
 export interface SupabaseUserInfo {
   id: string;
   email: string;
@@ -106,8 +160,8 @@ function mapCollectionToRow(
     is_system: Boolean(col.isSystem),
     parent_id: col.parentId ?? null,
     created_at: col.createdAt,
-    updated_at: new Date(updatedAt).toISOString(),
-    deleted_at: deletedAt !== null ? new Date(deletedAt).toISOString() : null,
+    updated_at: safeToIsoString(updatedAt),
+    deleted_at: deletedAt !== null ? safeToIsoString(deletedAt) : null,
   };
 }
 
@@ -162,8 +216,8 @@ function mapItemToRow(
     reminder_timing: item.reminderTiming ?? null,
     custom_reminder_time: item.customReminderTime ?? null,
     created_at: item.createdAt,
-    updated_at: new Date(updatedAt).toISOString(),
-    deleted_at: deletedAt !== null ? new Date(deletedAt).toISOString() : null,
+    updated_at: safeToIsoString(updatedAt),
+    deleted_at: deletedAt !== null ? safeToIsoString(deletedAt) : null,
   };
 }
 
@@ -233,12 +287,40 @@ export async function signInWithSupabase(
   return { id: data.user.id, email: data.user.email || email.trim() };
 }
 
+async function exchangeCodeForSessionOnce(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  code: string
+): Promise<SupabaseUserInfo | null> {
+  const existing = inflightCodeExchanges.get(code);
+  if (existing) return existing;
+
+  const task = (async (): Promise<SupabaseUserInfo | null> => {
+    const { data, error } = await client.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+    if (data.user) {
+      return { id: data.user.id, email: data.user.email || "" };
+    }
+    const { data: userData, error: userErr } = await client.auth.getUser();
+    if (userErr || !userData.user) return null;
+    return { id: userData.user.id, email: userData.user.email || "" };
+  })().finally(() => {
+    inflightCodeExchanges.delete(code);
+  });
+
+  inflightCodeExchanges.set(code, task);
+  return task;
+}
+
 export async function completeOAuthSessionFromUrl(
   url: string
 ): Promise<SupabaseUserInfo | null> {
   const parsed = parseSupabaseAuthRedirectUrl(url);
   if (parsed.error || parsed.errorDescription) {
+    clearOAuthFlowInitiated();
     throw new Error(parsed.errorDescription || parsed.error || "Login Google gagal.");
+  }
+  if (parsed.isRecovery) {
+    return null;
   }
 
   const client = getSupabaseClient();
@@ -246,24 +328,32 @@ export async function completeOAuthSessionFromUrl(
     throw new Error("Supabase belum dikonfigurasi di file .env.");
   }
 
+  if (parsed.code) {
+    clearOAuthFlowInitiated();
+    return await exchangeCodeForSessionOnce(client, parsed.code);
+  }
+
   if (parsed.accessToken && parsed.refreshToken) {
+    const wasInitiatedHere = consumeOAuthFlowInitiated();
+    if (!wasInitiatedHere) {
+      throw new Error(
+        "Tautan login tidak valid atau kedaluwarsa. Mulai ulang proses masuk dari aplikasi."
+      );
+    }
     const { data, error } = await client.auth.setSession({
       access_token: parsed.accessToken,
       refresh_token: parsed.refreshToken,
     });
     if (error) throw error;
-    if (data.user) {
-      return { id: data.user.id, email: data.user.email || "" };
+    const { data: verifiedData, error: verifiedErr } = await client.auth.getUser();
+    if (verifiedErr || !verifiedData.user) {
+      throw new Error("Sesi login tidak terverifikasi oleh server.");
     }
-  } else if (parsed.code) {
-    const { data, error } = await client.auth.exchangeCodeForSession(parsed.code);
-    if (error) throw error;
-    if (data.user) {
-      return { id: data.user.id, email: data.user.email || "" };
-    }
+    const user = verifiedData.user || data.user;
+    return { id: user.id, email: user.email || "" };
   }
 
-  return getCurrentSupabaseUser();
+  return null;
 }
 
 export async function signInWithGoogleSupabase(options?: {
@@ -278,6 +368,8 @@ export async function signInWithGoogleSupabase(options?: {
     throw new Error("Supabase belum dikonfigurasi di file .env.");
   }
 
+  markOAuthFlowInitiated();
+
   if (Platform.OS === "web" && typeof window !== "undefined") {
     const querySuffix = options?.fromOnboarding ? "?from=onboarding" : "";
     const redirectTo = `${window.location.origin}/auth${querySuffix}`;
@@ -290,7 +382,10 @@ export async function signInWithGoogleSupabase(options?: {
         },
       },
     });
-    if (error) throw error;
+    if (error) {
+      clearOAuthFlowInitiated();
+      throw error;
+    }
     return { status: "redirecting" };
   }
 
@@ -305,17 +400,18 @@ export async function signInWithGoogleSupabase(options?: {
       },
     },
   });
-  if (error) throw error;
+  if (error) {
+    clearOAuthFlowInitiated();
+    throw error;
+  }
   if (!data?.url) {
+    clearOAuthFlowInitiated();
     throw new Error("URL autentikasi Google tidak tersedia.");
   }
 
   const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (authResult.type !== "success" || !authResult.url) {
-    const fallbackUser = await getCurrentSupabaseUser().catch(() => null);
-    if (fallbackUser) {
-      return { status: "signed_in", user: fallbackUser };
-    }
+    clearOAuthFlowInitiated();
     return { status: "cancelled" };
   }
 
@@ -427,26 +523,17 @@ export async function updateSupabasePassword(
 }
 
 /**
- * Establishes a Supabase recovery session from a deep-link / redirect URL
- * containing `#access_token=...&type=recovery`, `?token_hash=...&type=recovery`, or `?code=...`.
+ * Establishes a Supabase recovery session from a verified recovery deep-link / redirect URL
+ * containing `#access_token=...&type=recovery`, `?token_hash=...&type=recovery`, or `?code=...&type=recovery`.
  */
 export async function applyRecoverySessionFromUrl(url: string): Promise<boolean> {
   const parsed = parseAuthRecoveryUrl(url);
-  if (!parsed.isRecovery && !parsed.code) {
+  if (!parsed.isRecovery) {
     return false;
   }
 
   const client = getSupabaseClient();
-  if (!client) return parsed.isRecovery;
-
-  if (parsed.accessToken && parsed.refreshToken) {
-    const { error } = await client.auth.setSession({
-      access_token: parsed.accessToken,
-      refresh_token: parsed.refreshToken,
-    });
-    if (error) throw error;
-    return true;
-  }
+  if (!client) return false;
 
   if (parsed.tokenHash) {
     const { error } = await client.auth.verifyOtp({
@@ -458,12 +545,24 @@ export async function applyRecoverySessionFromUrl(url: string): Promise<boolean>
   }
 
   if (parsed.code) {
-    const { error } = await client.auth.exchangeCodeForSession(parsed.code);
-    if (error) throw error;
-    return parsed.isRecovery;
+    const user = await exchangeCodeForSessionOnce(client, parsed.code);
+    return Boolean(user);
   }
 
-  return parsed.isRecovery;
+  if (parsed.accessToken && parsed.refreshToken) {
+    const { error } = await client.auth.setSession({
+      access_token: parsed.accessToken,
+      refresh_token: parsed.refreshToken,
+    });
+    if (error) throw error;
+    const { data: verifiedData, error: verifiedErr } = await client.auth.getUser();
+    if (verifiedErr || !verifiedData.user) {
+      throw new Error("Sesi pemulihan tidak valid atau kedaluwarsa.");
+    }
+    return true;
+  }
+
+  return false;
 }
 
 export function translateAuthError(err: unknown): string {
@@ -508,7 +607,19 @@ export function translateAuthError(err: unknown): string {
 export async function signOutSupabase(): Promise<void> {
   const client = getSupabaseClient();
   if (!client) return;
-  await client.auth.signOut();
+  const { error } = await client.auth.signOut();
+  if (error) {
+    console.warn("Supabase signOut warning:", getErrorMessage(error, "signOut failed"));
+  }
+}
+
+interface RemoteUserSettingsRow {
+  dark_mode?: boolean | null;
+  home_title?: string[] | null;
+  cloud_sync_enabled?: boolean | null;
+  auto_extract_metadata?: boolean | null;
+  notifications_enabled?: boolean | null;
+  updated_at?: string | number | null;
 }
 
 export async function syncAllWithSupabase(
@@ -527,6 +638,7 @@ export async function syncAllWithSupabase(
   items: SavedItem[];
   deletedCollections: SyncTombstone[];
   deletedItems: SyncTombstone[];
+  remoteSettings?: Partial<AppSettings> | null;
 }> {
   const client = getSupabaseClient();
   if (!client || !isSupabaseConfigured) {
@@ -538,9 +650,10 @@ export async function syncAllWithSupabase(
   }
   const userId = userData.user.id;
 
-  const [colsRes, itemsRes] = await Promise.all([
+  const [colsRes, itemsRes, settingsRes] = await Promise.all([
     client.from("collections").select("*").eq("user_id", userId),
     client.from("saved_items").select("*").eq("user_id", userId),
+    client.from("user_settings").select("*").eq("user_id", userId),
   ]);
 
   if (colsRes.error) throw mapSupabaseSyncError(colsRes.error);
@@ -548,6 +661,10 @@ export async function syncAllWithSupabase(
 
   const remoteColRecords = (colsRes.data || []).map(mapRowToCollectionRecord);
   const remoteItemRecords = (itemsRes.data || []).map(mapRowToItemRecord);
+  const remoteSettingsRow =
+    !settingsRes.error && Array.isArray(settingsRes.data) && settingsRes.data.length > 0
+      ? (settingsRes.data[0] as RemoteUserSettingsRow)
+      : null;
 
   const systemCollection =
     options?.systemCollection ||
@@ -607,24 +724,65 @@ export async function syncAllWithSupabase(
     if (error) throw mapSupabaseSyncError(error);
   }
 
-  const { error: settingsErr } = await client.from("user_settings").upsert(
-    {
-      user_id: userId,
-      dark_mode: localSettings.darkMode,
-      home_title: localSettings.homeTitle,
-      cloud_sync_enabled: localSettings.cloudSyncEnabled,
-      auto_extract_metadata: localSettings.autoExtractMetadata,
-      notifications_enabled: localSettings.notificationsEnabled,
-    },
-    { onConflict: "user_id" }
-  );
-  if (settingsErr) throw mapSupabaseSyncError(settingsErr);
+  const localSettingsUpdatedAt = parseTimestampMs(localSettings.settingsUpdatedAt) ?? 0;
+  const remoteSettingsUpdatedAt = remoteSettingsRow
+    ? parseTimestampMs(remoteSettingsRow.updated_at) ?? 0
+    : 0;
+  const shouldAdoptRemoteSettings =
+    Boolean(remoteSettingsRow) &&
+    (remoteSettingsUpdatedAt > localSettingsUpdatedAt ||
+      (localSettingsUpdatedAt === 0 && !localSettings.lastCloudSyncAt && remoteSettingsUpdatedAt > 0));
+
+  let adoptedRemoteSettings: Partial<AppSettings> | null = null;
+  if (shouldAdoptRemoteSettings && remoteSettingsRow) {
+    const nextSettings: Partial<AppSettings> = {
+      settingsUpdatedAt: remoteSettingsUpdatedAt,
+    };
+    if (typeof remoteSettingsRow.dark_mode === "boolean") {
+      nextSettings.darkMode = remoteSettingsRow.dark_mode;
+    }
+    if (
+      Array.isArray(remoteSettingsRow.home_title) &&
+      remoteSettingsRow.home_title.length === 2 &&
+      typeof remoteSettingsRow.home_title[0] === "string" &&
+      typeof remoteSettingsRow.home_title[1] === "string"
+    ) {
+      nextSettings.homeTitle = [
+        remoteSettingsRow.home_title[0],
+        remoteSettingsRow.home_title[1],
+      ];
+    }
+    if (typeof remoteSettingsRow.auto_extract_metadata === "boolean") {
+      nextSettings.autoExtractMetadata = remoteSettingsRow.auto_extract_metadata;
+    }
+    if (typeof remoteSettingsRow.notifications_enabled === "boolean") {
+      nextSettings.notificationsEnabled = remoteSettingsRow.notifications_enabled;
+    }
+    adoptedRemoteSettings = nextSettings;
+  } else {
+    const pushTimestamp =
+      localSettingsUpdatedAt > 0 ? localSettingsUpdatedAt : Date.now();
+    const { error: settingsErr } = await client.from("user_settings").upsert(
+      {
+        user_id: userId,
+        dark_mode: localSettings.darkMode,
+        home_title: localSettings.homeTitle,
+        cloud_sync_enabled: localSettings.cloudSyncEnabled,
+        auto_extract_metadata: localSettings.autoExtractMetadata,
+        notifications_enabled: localSettings.notificationsEnabled,
+        updated_at: safeToIsoString(pushTimestamp),
+      },
+      { onConflict: "user_id" }
+    );
+    if (settingsErr) throw mapSupabaseSyncError(settingsErr);
+  }
 
   return {
     collections: colMerge.collections,
     items: itemMerge.items,
     deletedCollections: colMerge.tombstones,
     deletedItems: itemMerge.tombstones,
+    remoteSettings: adoptedRemoteSettings,
   };
 }
 
@@ -639,11 +797,17 @@ export async function getActiveSyncUserId(): Promise<string | null> {
   }
 }
 
-export async function pushCollectionToSupabase(col: Collection): Promise<void> {
+export async function pushCollectionToSupabase(
+  col: Collection,
+  expectedUserId?: string
+): Promise<void> {
   const client = getSupabaseClient();
   if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
   if (!userId) throw new Error("Sesi cloud belum aktif.");
+  if (expectedUserId && userId !== expectedUserId) {
+    throw new Error("Sesi akun berubah saat sinkronisasi.");
+  }
 
   const { error } = await client
     .from("collections")
@@ -655,14 +819,18 @@ export async function pushCollectionToSupabase(col: Collection): Promise<void> {
 
 export async function deleteCollectionFromSupabase(
   collectionId: string,
-  deletedAt: number = Date.now()
+  deletedAt: number = Date.now(),
+  expectedUserId?: string
 ): Promise<void> {
   const client = getSupabaseClient();
   if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
   if (!userId) throw new Error("Sesi cloud belum aktif.");
+  if (expectedUserId && userId !== expectedUserId) {
+    throw new Error("Sesi akun berubah saat sinkronisasi.");
+  }
 
-  const isoDeleted = new Date(deletedAt).toISOString();
+  const isoDeleted = safeToIsoString(deletedAt);
   const { error } = await client
     .from("collections")
     .update({
@@ -674,11 +842,17 @@ export async function deleteCollectionFromSupabase(
   if (error) throw mapSupabaseSyncError(error);
 }
 
-export async function pushItemToSupabase(item: SavedItem): Promise<void> {
+export async function pushItemToSupabase(
+  item: SavedItem,
+  expectedUserId?: string
+): Promise<void> {
   const client = getSupabaseClient();
   if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
   if (!userId) throw new Error("Sesi cloud belum aktif.");
+  if (expectedUserId && userId !== expectedUserId) {
+    throw new Error("Sesi akun berubah saat sinkronisasi.");
+  }
 
   const { error } = await client
     .from("saved_items")
@@ -690,14 +864,18 @@ export async function pushItemToSupabase(item: SavedItem): Promise<void> {
 
 export async function deleteItemFromSupabase(
   itemId: string,
-  deletedAt: number = Date.now()
+  deletedAt: number = Date.now(),
+  expectedUserId?: string
 ): Promise<void> {
   const client = getSupabaseClient();
   if (!client) throw new Error("Supabase belum dikonfigurasi.");
   const userId = await getActiveSyncUserId();
   if (!userId) throw new Error("Sesi cloud belum aktif.");
+  if (expectedUserId && userId !== expectedUserId) {
+    throw new Error("Sesi akun berubah saat sinkronisasi.");
+  }
 
-  const isoDeleted = new Date(deletedAt).toISOString();
+  const isoDeleted = safeToIsoString(deletedAt);
   const { error } = await client
     .from("saved_items")
     .update({

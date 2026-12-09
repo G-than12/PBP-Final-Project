@@ -95,12 +95,56 @@ describe("backupMerge", () => {
       assert.equal(parsed.settings.darkMode, true);
     });
 
-    it("throws descriptive errors on malformed JSON or missing collections array", () => {
+    it("throws descriptive errors on malformed JSON, foreign app, or missing collections array", () => {
       assert.throws(() => parseBackupJson("{invalid json", SYS_COL), /JSON/);
+      assert.throws(
+        () => parseBackupJson(JSON.stringify({ app: "OtherApp", collections: [] }), SYS_COL),
+        /bukan berasal dari SimpanIn/
+      );
+      assert.throws(
+        () => parseBackupJson(JSON.stringify({ version: "99.0.0", collections: [] }), SYS_COL),
+        /Versi berkas/
+      );
       assert.throws(
         () => parseBackupJson(JSON.stringify({ items: [] }), SYS_COL),
         /Koleksi tidak ditemukan/
       );
+    });
+
+    it("filters unsafe backup URLs, SVG images, path-traversal IDs, and clamps future updatedAt", () => {
+      const json = JSON.stringify({
+        app: "SimpanIn",
+        version: "2.0.0",
+        collections: [
+          { id: "../bad_col", name: "Bad", createdAt: 1000 },
+          { id: "col_ok", name: "Valid", createdAt: 1000, updatedAt: 99_999_999 },
+        ],
+        items: [
+          { id: "../evil", url: "https://example.com/1", collectionId: "col_ok" },
+          { id: "it_js", url: "javascript:alert(1)", collectionId: "col_ok" },
+          {
+            id: "it_good",
+            url: "https://example.com/safe",
+            image: "data:image/svg+xml,<svg/>",
+            collectionId: "col_ok",
+            createdAt: 1000,
+            updatedAt: 9e15,
+          },
+        ],
+      });
+
+      const parsed = parseBackupJson(json, SYS_COL, 10_000);
+      assert.deepEqual(
+        parsed.collections.map((c) => c.id),
+        ["col_ok"]
+      );
+      assert.ok((parsed.collections[0].updatedAt ?? 0) <= 10_000 + 5 * 60 * 1000);
+      assert.deepEqual(
+        parsed.items.map((i) => i.id),
+        ["it_good"]
+      );
+      assert.equal(parsed.items[0].image, undefined);
+      assert.ok((parsed.items[0].updatedAt ?? 0) <= 10_000 + 5 * 60 * 1000);
     });
   });
 

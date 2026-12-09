@@ -4,12 +4,26 @@ import { showNeoToast } from "../store/useToastStore";
 import { notifyLinkCopiedToast } from "./feedbackActions";
 import { normalizeUrl } from "./metadataParser";
 
+function isValidExternalHttpUrl(candidate: string): boolean {
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Opens an external HTTP/HTTPS link cleanly and shows a cross-platform toast if invalid or blocked.
  */
 export async function openExternalLink(rawUrl: string): Promise<boolean> {
   const target = normalizeUrl(rawUrl);
-  if (!target || (!target.startsWith("http://") && !target.startsWith("https://"))) {
+  if (!isValidExternalHttpUrl(target)) {
     showNeoToast({
       message: "Tautan tidak valid atau tidak dapat dibuka",
       tone: "danger",
@@ -39,7 +53,16 @@ export async function shareLinkItem(item: {
   title?: string;
   url: string;
 }): Promise<void> {
-  const target = normalizeUrl(item.url) || item.url.trim();
+  const normalized = normalizeUrl(item.url);
+  if (!isValidExternalHttpUrl(normalized)) {
+    showNeoToast({
+      message: "Tautan tidak valid untuk dibagikan",
+      tone: "danger",
+      durationMs: 2800,
+    });
+    return;
+  }
+  const target = normalized;
   const title = item.title?.trim() || "Tautan SimpanIn";
 
   if (Platform.OS !== "web") {
@@ -65,8 +88,16 @@ export async function shareLinkItem(item: {
     }
   }
 
-  await Clipboard.setStringAsync(target);
-  notifyLinkCopiedToast();
+  try {
+    await Clipboard.setStringAsync(target);
+    notifyLinkCopiedToast();
+  } catch {
+    showNeoToast({
+      message: "Tidak dapat menyalin tautan ke papan klip",
+      tone: "warning",
+      durationMs: 2800,
+    });
+  }
 }
 
 /**
@@ -104,10 +135,18 @@ export async function shareCollectionText({
     }
   }
 
-  await Clipboard.setStringAsync(exportText);
-  showNeoToast({
-    message: `${itemCount} simpanan disalin ke papan klip`,
-    tone: "info",
-    durationMs: 2600,
-  });
+  try {
+    await Clipboard.setStringAsync(exportText);
+    showNeoToast({
+      message: `${itemCount} simpanan disalin ke papan klip`,
+      tone: "info",
+      durationMs: 2600,
+    });
+  } catch {
+    showNeoToast({
+      message: "Tidak dapat menyalin daftar koleksi ke papan klip",
+      tone: "warning",
+      durationMs: 2800,
+    });
+  }
 }

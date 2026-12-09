@@ -53,11 +53,21 @@ describe("metadataParser", () => {
       assert.equal(extractDomain("https://vt.tiktok.com/ZSpAvdyTJ"), "vt.tiktok.com");
     });
 
-    it("validates image URL schemes", () => {
+    it("validates image URL schemes and rejects SVG/private URLs", () => {
       assert.equal(isImageUrl("https://cdn.example.com/img.jpg"), true);
       assert.equal(isImageUrl("data:image/png;base64,AAA"), true);
+      assert.equal(isImageUrl("data:image/svg+xml,<svg/>"), false);
+      assert.equal(isImageUrl("http://127.0.0.1/a.png"), false);
       assert.equal(isImageUrl("javascript:alert(1)"), false);
       assert.equal(isImageUrl(null), false);
+    });
+
+    it("rejects credentials, non-standard ports, and lookalike social domains", () => {
+      assert.equal(normalizeUrl("HTTPS://Example.COM/Path"), "https://Example.COM/Path");
+      assert.equal(isFetchableUrl("https://user:pass@example.com/a"), false);
+      assert.equal(isFetchableUrl("https://example.com:8443/a"), false);
+      assert.equal(extractXStatusParts("https://evilx.com/user/status/123"), null);
+      assert.equal(extractYouTubeVideoId("https://notyoutube.com/watch?v=abc"), null);
     });
 
     it("formats display URL cleanly with ellipsis when long", () => {

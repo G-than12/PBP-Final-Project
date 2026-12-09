@@ -83,26 +83,34 @@ export interface ItemPushCandidate {
   deletedAt: number | null;
 }
 
+// Valid millisecond timestamp bounds (year 1970 through year 9999; well within JS Date ±8.64e15)
+export const MIN_VALID_TIMESTAMP_MS = 0;
+export const MAX_VALID_TIMESTAMP_MS = 253_402_300_799_999;
+
 export function parseTimestampMs(value: unknown): number | null {
+  let ms: number | null = null;
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (value instanceof Date) {
-    const ms = value.getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-  if (typeof value === "string") {
+    ms = Number.isFinite(value) ? value : null;
+  } else if (value instanceof Date) {
+    const t = value.getTime();
+    ms = Number.isFinite(t) ? t : null;
+  } else if (typeof value === "string") {
     const trimmed = value.trim();
     if (!trimmed) return null;
-    if (/^\d+$/.test(trimmed)) {
+    if (/^-?\d+$/.test(trimmed)) {
       const parsedNum = Number(trimmed);
-      return Number.isFinite(parsedNum) ? parsedNum : null;
+      ms = Number.isFinite(parsedNum) ? parsedNum : null;
+    } else {
+      const parsedDate = Date.parse(trimmed);
+      ms = Number.isFinite(parsedDate) ? parsedDate : null;
     }
-    const parsedDate = Date.parse(trimmed);
-    return Number.isFinite(parsedDate) ? parsedDate : null;
   }
-  return null;
+  if (ms === null) return null;
+  if (ms < MIN_VALID_TIMESTAMP_MS || ms > MAX_VALID_TIMESTAMP_MS) {
+    return null;
+  }
+  return ms;
 }
 
 export function getEntityUpdatedAt(entity: {
@@ -135,49 +143,58 @@ export function getNextRetryAt(mutation: PendingSyncMutation): number {
   return mutation.lastAttemptAt + computeRetryDelayMs(mutation.retryCount);
 }
 
-export function enqueueSyncMutation(
-  queue: readonly PendingSyncMutation[],
-  input: {
-    entityType: SyncEntityType;
-    entityId: string;
-    operation: SyncMutationOperation;
-    timestamp: number;
-  }
-): PendingSyncMutation[] {
-  const key = buildSyncMutationKey(input.entityType, input.entityId);
-  const existing = queue.find((m) => m.key === key);
+export interface SyncMutationInput {
+  entityType: SyncEntityType;
+  entityId: string;
+  operation: SyncMutationOperation;
+  timestamp: number;
+}
 
-  if (existing && existing.timestamp > input.timestamp) {
-    return [...queue];
-  }
-
-  const nextMutation: PendingSyncMutation = {
-    key,
-    entityType: input.entityType,
-    entityId: input.entityId,
-    operation: input.operation,
-    timestamp: input.timestamp,
-    retryCount: 0,
-  };
-
-  const filtered = queue.filter((m) => m.key !== key);
-  return [...filtered, nextMutation];
+export interface TombstoneEntryInput {
+  id: string;
+  timestamp: number;
 }
 
 export function enqueueSyncMutations(
   queue: readonly PendingSyncMutation[],
-  inputs: ReadonlyArray<{
-    entityType: SyncEntityType;
-    entityId: string;
-    operation: SyncMutationOperation;
-    timestamp: number;
-  }>
+  inputs: ReadonlyArray<SyncMutationInput>
 ): PendingSyncMutation[] {
-  let next = [...queue];
-  for (const input of inputs) {
-    next = enqueueSyncMutation(next, input);
+  if (inputs.length === 0) return [...queue];
+
+  const byKey = new Map<string, PendingSyncMutation>();
+  for (const mutation of queue) {
+    const existing = byKey.get(mutation.key);
+    if (!existing || mutation.timestamp >= existing.timestamp) {
+      byKey.set(mutation.key, mutation);
+    }
   }
-  return next;
+
+  for (const input of inputs) {
+    const key = buildSyncMutationKey(input.entityType, input.entityId);
+    const existing = byKey.get(key);
+    if (existing && existing.timestamp > input.timestamp) {
+      continue;
+    }
+
+    byKey.delete(key);
+    byKey.set(key, {
+      key,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      operation: input.operation,
+      timestamp: input.timestamp,
+      retryCount: 0,
+    });
+  }
+
+  return Array.from(byKey.values());
+}
+
+export function enqueueSyncMutation(
+  queue: readonly PendingSyncMutation[],
+  input: SyncMutationInput
+): PendingSyncMutation[] {
+  return enqueueSyncMutations(queue, [input]);
 }
 
 function getOperationOrderWeight(mutation: PendingSyncMutation): number {
@@ -253,31 +270,76 @@ export function markMutationFailed(
   });
 }
 
+export function recordTombstones(
+  tombstones: readonly SyncTombstone[],
+  entries: ReadonlyArray<TombstoneEntryInput>
+): SyncTombstone[] {
+  if (entries.length === 0) return [...tombstones];
+
+  const byId = new Map<string, SyncTombstone>();
+  for (const tomb of tombstones) {
+    const prev = byId.get(tomb.id);
+    if (!prev) {
+      byId.set(tomb.id, tomb);
+    } else {
+      byId.set(tomb.id, {
+        id: tomb.id,
+        deletedAt: Math.max(prev.deletedAt, tomb.deletedAt),
+        updatedAt: Math.max(prev.updatedAt, tomb.updatedAt),
+      });
+    }
+  }
+
+  for (const entry of entries) {
+    const existing = byId.get(entry.id);
+    const next: SyncTombstone = existing
+      ? {
+          id: entry.id,
+          deletedAt: Math.max(existing.deletedAt, entry.timestamp),
+          updatedAt: Math.max(existing.updatedAt, entry.timestamp),
+        }
+      : {
+          id: entry.id,
+          deletedAt: entry.timestamp,
+          updatedAt: entry.timestamp,
+        };
+    byId.delete(entry.id);
+    byId.set(entry.id, next);
+  }
+
+  return Array.from(byId.values());
+}
+
 export function recordTombstone(
   tombstones: readonly SyncTombstone[],
   id: string,
   timestamp: number
 ): SyncTombstone[] {
-  const existing = tombstones.find((t) => t.id === id);
-  const next: SyncTombstone = existing
-    ? {
-        id,
-        deletedAt: Math.max(existing.deletedAt, timestamp),
-        updatedAt: Math.max(existing.updatedAt, timestamp),
-      }
-    : {
-        id,
-        deletedAt: timestamp,
-        updatedAt: timestamp,
-      };
-  return [...tombstones.filter((t) => t.id !== id), next];
+  return recordTombstones(tombstones, [{ id, timestamp }]);
+}
+
+export function removeTombstones(
+  tombstones: readonly SyncTombstone[],
+  ids: Iterable<string>
+): SyncTombstone[] {
+  const byId = new Map<string, SyncTombstone>();
+  for (const tomb of tombstones) {
+    const prev = byId.get(tomb.id);
+    if (!prev || tomb.deletedAt > prev.deletedAt) {
+      byId.set(tomb.id, tomb);
+    }
+  }
+  for (const id of ids) {
+    byId.delete(id);
+  }
+  return Array.from(byId.values());
 }
 
 export function removeTombstone(
   tombstones: readonly SyncTombstone[],
   id: string
 ): SyncTombstone[] {
-  return tombstones.filter((t) => t.id !== id);
+  return removeTombstones(tombstones, [id]);
 }
 
 export function pruneTombstones(
@@ -796,7 +858,6 @@ export function parseSupabaseAuthRedirectUrl(url: string): ParsedAuthRedirectUrl
     hashParams.get(key) || queryParams.get(key) || undefined;
 
   const type = getParam("type")?.toLowerCase();
-  const recoveryFlag = getParam("recovery");
   const accessToken = getParam("access_token");
   const refreshToken = getParam("refresh_token");
   const code = getParam("code");
@@ -804,11 +865,10 @@ export function parseSupabaseAuthRedirectUrl(url: string): ParsedAuthRedirectUrl
   const error = getParam("error");
   const errorDescription = getParam("error_description");
 
-  const isRecovery =
-    type === "recovery" ||
-    recoveryFlag === "1" ||
-    recoveryFlag === "true" ||
-    Boolean(tokenHash && type === "recovery");
+  const hasRecoveryProof = Boolean(
+    tokenHash || code || (accessToken && refreshToken)
+  );
+  const isRecovery = type === "recovery" && hasRecoveryProof;
 
   return {
     isRecovery,

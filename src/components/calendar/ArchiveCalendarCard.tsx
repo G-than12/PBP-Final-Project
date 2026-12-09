@@ -52,7 +52,134 @@ interface ArchiveCalendarCardProps {
   ) => void;
 }
 
-export function ArchiveCalendarCard({
+const EMPTY_ITEMS: SavedItem[] = [];
+
+interface ArchiveCalendarDayCellProps {
+  cell: CalendarCell;
+  isSelected: boolean;
+  isToday: boolean;
+  cellSaved: SavedItem[];
+  cellDeadlines: SavedItem[];
+  isDark: boolean;
+  theme: typeof THEME_LIGHT;
+  nowMs: number;
+  onSelectDate: (
+    dateKey: string,
+    hasActivity: boolean,
+    isAlreadySelected: boolean
+  ) => void;
+}
+
+const ArchiveCalendarDayCell = React.memo(function ArchiveCalendarDayCell({
+  cell,
+  isSelected,
+  isToday,
+  cellSaved,
+  cellDeadlines,
+  isDark,
+  theme,
+  nowMs,
+  onSelectDate,
+}: ArchiveCalendarDayCellProps) {
+  const hasSaved = cellSaved.length > 0;
+  const hasDeadlines = cellDeadlines.length > 0;
+  const firstSavedItem = cellSaved[0];
+  const hasThumbImage = Boolean(firstSavedItem?.image);
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => {
+        Haptics.selectionAsync();
+        onSelectDate(cell.dateKey, hasSaved || hasDeadlines, isSelected);
+      }}
+      style={[
+        styles.archiveGridCell,
+        isToday &&
+          !isSelected && [
+            styles.archiveGridCellToday,
+            {
+              backgroundColor: isDark ? "#383120" : "#FFF9E6",
+              borderColor: isDark ? "#7A6830" : "#000000",
+            },
+          ],
+        isSelected && styles.archiveGridCellSelected,
+        hasSaved &&
+          !isSelected && [
+            styles.archiveGridCellHasSaved,
+            { borderColor: isDark ? "#4A4640" : "#000000" },
+          ],
+      ]}
+    >
+      {hasSaved && firstSavedItem && (
+        <View style={styles.cellVisualContainer}>
+          {hasThumbImage ? (
+            <Image
+              source={{ uri: firstSavedItem.image }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+          ) : (
+            <View
+              style={[
+                styles.cellPlatformFallback,
+                { backgroundColor: isDark ? "#2A2724" : "#F0EAE1" },
+              ]}
+            >
+              <PlatformLogo
+                platform={resolveItemPlatform(
+                  firstSavedItem.source,
+                  firstSavedItem.url
+                )}
+                size={14}
+              />
+            </View>
+          )}
+          <View style={styles.cellDarkOverlay} />
+        </View>
+      )}
+
+      <Text
+        style={[
+          styles.cellDayText,
+          !cell.isCurrentMonth && styles.cellDayTextMuted,
+          hasSaved && styles.cellDayTextWhite,
+          isSelected && styles.cellDayTextSelected,
+          {
+            color: isSelected
+              ? "#000000"
+              : hasSaved
+                ? "#FFFFFF"
+                : cell.isCurrentMonth
+                  ? theme.text
+                  : "#B0AAA0",
+          },
+        ]}
+      >
+        {cell.day}
+      </Text>
+
+      {hasSaved && (
+        <View style={styles.cellMultipleBadge}>
+          <Text style={styles.cellMultipleBadgeText}>{cellSaved.length}</Text>
+        </View>
+      )}
+
+      {hasDeadlines && (
+        <View
+          style={[
+            styles.cellDeadlineDot,
+            cellDeadlines.some((d) => d.deadline && d.deadline < nowMs)
+              ? styles.cellDeadlineDotPassed
+              : styles.cellDeadlineDotActive,
+          ]}
+        />
+      )}
+    </TouchableOpacity>
+  );
+});
+
+export const ArchiveCalendarCard = React.memo(function ArchiveCalendarCard({
   currentMonth,
   currentYear,
   monthActivityCount,
@@ -67,6 +194,7 @@ export function ArchiveCalendarCard({
   onSelectDate,
 }: ArchiveCalendarCardProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const nowMs = Date.now();
 
   return (
     <NeoCard color={theme.card} style={styles.calendarContainerCard}>
@@ -132,120 +260,20 @@ export function ArchiveCalendarCard({
       </View>
 
       <View style={styles.gridContainer}>
-        {calendarGrid.map((cell) => {
-          const isSelected = cell.dateKey === selectedDateKey;
-          const isToday = cell.dateKey === todayKey;
-
-          const cellSaved = savedItemsByDate.get(cell.dateKey) || [];
-          const cellDeadlines = deadlineItemsByDate.get(cell.dateKey) || [];
-
-          const hasSaved = cellSaved.length > 0;
-          const hasDeadlines = cellDeadlines.length > 0;
-
-          const firstSavedItem = cellSaved[0];
-          const hasThumbImage = Boolean(firstSavedItem?.image);
-
-          return (
-            <TouchableOpacity
-              key={cell.dateKey}
-              activeOpacity={0.8}
-              onPress={() => {
-                Haptics.selectionAsync();
-                onSelectDate(
-                  cell.dateKey,
-                  hasSaved || hasDeadlines,
-                  isSelected,
-                );
-              }}
-              style={[
-                styles.archiveGridCell,
-                isToday &&
-                  !isSelected && [
-                    styles.archiveGridCellToday,
-                    {
-                      backgroundColor: isDark ? "#383120" : "#FFF9E6",
-                      borderColor: isDark ? "#7A6830" : "#000000",
-                    },
-                  ],
-                isSelected && styles.archiveGridCellSelected,
-                hasSaved &&
-                  !isSelected && [
-                    styles.archiveGridCellHasSaved,
-                    { borderColor: isDark ? "#4A4640" : "#000000" },
-                  ],
-              ]}
-            >
-              {hasSaved && firstSavedItem && (
-                <View style={styles.cellVisualContainer}>
-                  {hasThumbImage ? (
-                    <Image
-                      source={{ uri: firstSavedItem.image }}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.cellPlatformFallback,
-                        { backgroundColor: isDark ? "#2A2724" : "#F0EAE1" },
-                      ]}
-                    >
-                      <PlatformLogo
-                        platform={resolveItemPlatform(
-                          firstSavedItem.source,
-                          firstSavedItem.url,
-                        )}
-                        size={14}
-                      />
-                    </View>
-                  )}
-                  <View style={styles.cellDarkOverlay} />
-                </View>
-              )}
-
-              <Text
-                style={[
-                  styles.cellDayText,
-                  !cell.isCurrentMonth && styles.cellDayTextMuted,
-                  hasSaved && styles.cellDayTextWhite,
-                  isSelected && styles.cellDayTextSelected,
-                  {
-                    color: isSelected
-                      ? "#000000"
-                      : hasSaved
-                        ? "#FFFFFF"
-                        : cell.isCurrentMonth
-                          ? theme.text
-                          : "#B0AAA0",
-                  },
-                ]}
-              >
-                {cell.day}
-              </Text>
-
-              {hasSaved && (
-                <View style={styles.cellMultipleBadge}>
-                  <Text style={styles.cellMultipleBadgeText}>
-                    {cellSaved.length}
-                  </Text>
-                </View>
-              )}
-
-              {hasDeadlines && (
-                <View
-                  style={[
-                    styles.cellDeadlineDot,
-                    cellDeadlines.some(
-                      (d) => d.deadline && d.deadline < Date.now(),
-                    )
-                      ? styles.cellDeadlineDotPassed
-                      : styles.cellDeadlineDotActive,
-                  ]}
-                />
-              )}
-            </TouchableOpacity>
-          );
-        })}
+        {calendarGrid.map((cell) => (
+          <ArchiveCalendarDayCell
+            key={cell.dateKey}
+            cell={cell}
+            isSelected={cell.dateKey === selectedDateKey}
+            isToday={cell.dateKey === todayKey}
+            cellSaved={savedItemsByDate.get(cell.dateKey) ?? EMPTY_ITEMS}
+            cellDeadlines={deadlineItemsByDate.get(cell.dateKey) ?? EMPTY_ITEMS}
+            isDark={isDark}
+            theme={theme}
+            nowMs={nowMs}
+            onSelectDate={onSelectDate}
+          />
+        ))}
       </View>
 
       <View
@@ -271,7 +299,7 @@ export function ArchiveCalendarCard({
       </View>
     </NeoCard>
   );
-}
+});
 
 const styles = StyleSheet.create({
   calendarContainerCard: {

@@ -1,20 +1,20 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
-  ScrollView,
   FlatList,
   StyleSheet,
   Dimensions,
   Platform,
+  Animated,
+  Easing,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
-  ChevronLeft,
   Search,
   MoreHorizontal,
   X,
@@ -27,10 +27,11 @@ import {
   CheckSquare,
 } from "lucide-react-native";
 import { useSimpanInStore } from "../../src/store/useSimpanInStore";
-import { SortOption } from "../../src/types/models";
+import { SavedItem, SortOption } from "../../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { AppIcon } from "../../src/components/ui/AppIcon";
-import { FigmaItemCard } from "../../src/components/ui/FigmaItemCard";
+import { FigmaItemCard, type ItemLayoutRect } from "../../src/components/ui/FigmaItemCard";
+import { NeoHeader, NeoHeaderIconButton } from "../../src/components/ui/NeoHeader";
 import {
   QuickActionModalsHost,
   FolderActionTarget,
@@ -43,14 +44,17 @@ import { CollectionEmptyState } from "../../src/components/collection/Collection
 import { CollectionMenuSheet } from "../../src/components/collection/CollectionMenuSheet";
 import { CollectionSubfoldersSection } from "../../src/components/collection/CollectionSubfoldersSection";
 import { CollectionBatchActionBar } from "../../src/components/collection/CollectionBatchActionBar";
+import { CollectionFilterTray } from "../../src/components/collection/CollectionFilterTray";
 import {
   CollectionQuickFilterType,
-  buildCollectionQuickFilters,
+  buildCollectionFilterTabs,
   filterAndSortCollectionItems,
+  getCollectionItemsHeading,
   getCommonTagsAmongItems,
 } from "../../src/components/collection/collectionFilters";
 import { HomeSpeedDialFab } from "../../src/components/home/HomeSpeedDialFab";
 import { useDebouncedValue } from "../../src/hooks/useDebouncedValue";
+import { useCollectionStats } from "../../src/hooks/useCollectionStats";
 import { countUrgentDeadlines } from "../../src/utils/deadlineNumberDetector";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
@@ -68,6 +72,60 @@ import {
   performDeleteLinksWithUndo,
 } from "../../src/utils/feedbackActions";
 
+const keyExtractorById = (item: SavedItem) => item.id;
+
+interface CollectionItemGridCellProps {
+  item: SavedItem;
+  layoutMode: "grid" | "horizontal";
+  selectionMode: boolean;
+  isSelected: boolean;
+  listFilterAnim: Animated.Value;
+  onPressItem: (item: SavedItem) => void;
+  onLongPressItem: (rect: ItemLayoutRect, item: SavedItem) => void;
+}
+
+const CollectionItemGridCell = React.memo(function CollectionItemGridCell({
+  item,
+  layoutMode,
+  selectionMode,
+  isSelected,
+  listFilterAnim,
+  onPressItem,
+  onLongPressItem,
+}: CollectionItemGridCellProps) {
+  return (
+    <Animated.View
+      style={[
+        layoutMode === "grid" ? styles.gridHalf : styles.singleItemWrap,
+        {
+          opacity: listFilterAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.3, 1],
+          }),
+          transform: [
+            {
+              translateY: listFilterAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [6, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      <FigmaItemCard
+        item={item}
+        showCollection={false}
+        layout={layoutMode}
+        selectionMode={selectionMode}
+        isSelected={isSelected}
+        onPress={onPressItem}
+        onLongPress={onLongPressItem}
+      />
+    </Animated.View>
+  );
+});
+
 export default function CollectionScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -79,6 +137,7 @@ export default function CollectionScreen() {
 
   const collections = useSimpanInStore((state) => state.collections);
   const items = useSimpanInStore((state) => state.items);
+  const collectionStats = useCollectionStats();
   const updateCollection = useSimpanInStore((state) => state.updateCollection);
   const addCollection = useSimpanInStore((state) => state.addCollection);
   const addLink = useSimpanInStore((state) => state.addLink);
@@ -100,12 +159,33 @@ export default function CollectionScreen() {
   const [showBatchDeleteConfirm, setShowBatchDeleteConfirm] = useState(false);
 
   const [showSaveSheet, setShowSaveSheet] = useState(false);
+  const [defaultColIdForSave, setDefaultColIdForSave] = useState<string | undefined>(undefined);
   const [showMenuSheet, setShowMenuSheet] = useState(false);
   const [showEditSheet, setShowEditSheet] = useState(false);
   const [showSubSheet, setShowSubSheet] = useState(false);
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const reopenSaveAfterSubRef = useRef(false);
+  const sheetTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleSheetTransition = (fn: () => void) => {
+    if (sheetTransitionTimerRef.current) {
+      clearTimeout(sheetTransitionTimerRef.current);
+    }
+    sheetTransitionTimerRef.current = setTimeout(() => {
+      sheetTransitionTimerRef.current = null;
+      fn();
+    }, 200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (sheetTransitionTimerRef.current) {
+        clearTimeout(sheetTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   const [sortOption, setSortOption] = useState<SortOption>("newest");
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 160);
@@ -115,11 +195,31 @@ export default function CollectionScreen() {
     friction: 9,
     exitDurationMs: 170,
   });
+  const listFilterAnim = useRef(new Animated.Value(1)).current;
+  const hasMountedFilterRef = useRef(false);
 
   useEffect(() => {
     setSelectionMode(false);
     setSelectedIds([]);
+    setFilterType("all");
+    setSearchQuery("");
+    setDefaultColIdForSave(undefined);
+    reopenSaveAfterSubRef.current = false;
   }, [id]);
+
+  useEffect(() => {
+    if (!hasMountedFilterRef.current) {
+      hasMountedFilterRef.current = true;
+      return;
+    }
+    listFilterAnim.setValue(0);
+    Animated.timing(listFilterAnim, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [filterType, listFilterAnim]);
 
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [sortMenuPos, setSortMenuPos] = useState({ top: 0, right: 0 });
@@ -156,20 +256,20 @@ export default function CollectionScreen() {
     useState<ItemActionTarget | null>(null);
 
   const currentCollection = useMemo(() => {
-    return collections.find((c) => c.id === id) || null;
-  }, [collections, id]);
+    return id ? collectionStats.collectionById.get(id) || null : null;
+  }, [collectionStats, id]);
 
   const parentCollection = useMemo(() => {
     if (!currentCollection?.parentId) return null;
-    return collections.find((c) => c.id === currentCollection.parentId) || null;
-  }, [collections, currentCollection]);
+    return collectionStats.collectionById.get(currentCollection.parentId) || null;
+  }, [collectionStats, currentCollection]);
 
   const isSubcollection = Boolean(currentCollection?.parentId);
 
   const subcollections = useMemo(() => {
-    if (isSubcollection) return [];
-    return collections.filter((c) => c.parentId === id);
-  }, [collections, id, isSubcollection]);
+    if (isSubcollection || !id) return [];
+    return collectionStats.subcollectionsByParent.get(id) || [];
+  }, [collectionStats, id, isSubcollection]);
 
   const collectionItems = useMemo(() => {
     return items.filter((it) => it.collectionId === id);
@@ -186,10 +286,20 @@ export default function CollectionScreen() {
     [collectionItems, debouncedSearchQuery, filterType, sortOption]
   );
 
-  const quickFilters = useMemo(
-    () => buildCollectionQuickFilters(collectionItems),
+  const filterTabs = useMemo(
+    () => buildCollectionFilterTabs(collectionItems),
     [collectionItems]
   );
+
+  useEffect(() => {
+    if (
+      filterType !== "all" &&
+      !filterTabs.some((tab) => tab.id === filterType)
+    ) {
+      setFilterType("all");
+    }
+  }, [filterType, filterTabs]);
+
   const urgentDeadlinesCount = useMemo(
     () => countUrgentDeadlines(items),
     [items]
@@ -214,14 +324,59 @@ export default function CollectionScreen() {
     });
   }, [collectionItems, selectionMode]);
 
-  const toggleSelectItem = (itemId: string) => {
+  const toggleSelectItem = useCallback((itemId: string) => {
     Haptics.selectionAsync();
     setSelectedIds((prev) =>
       prev.includes(itemId)
         ? prev.filter((entry) => entry !== itemId)
         : [...prev, itemId]
     );
-  };
+  }, []);
+
+  const handlePressCard = useCallback(
+    (item: SavedItem) => {
+      if (selectionMode) {
+        toggleSelectItem(item.id);
+      } else {
+        router.push(`/link/${item.id}`);
+      }
+    },
+    [selectionMode, toggleSelectItem, router]
+  );
+
+  const handleLongPressCard = useCallback(
+    (rect: ItemLayoutRect, item: SavedItem) => {
+      if (selectionMode) return;
+      setItemActionTarget({
+        item,
+        rect,
+        layout: layoutMode,
+      });
+    },
+    [selectionMode, layoutMode]
+  );
+
+  const renderCollectionItem = useCallback(
+    ({ item }: { item: SavedItem }) => (
+      <CollectionItemGridCell
+        item={item}
+        layoutMode={layoutMode}
+        selectionMode={selectionMode}
+        isSelected={selectedIdSet.has(item.id)}
+        listFilterAnim={listFilterAnim}
+        onPressItem={handlePressCard}
+        onLongPressItem={handleLongPressCard}
+      />
+    ),
+    [
+      layoutMode,
+      selectionMode,
+      selectedIdSet,
+      listFilterAnim,
+      handlePressCard,
+      handleLongPressCard,
+    ]
+  );
 
   const exitSelectionMode = () => {
     setSelectionMode(false);
@@ -349,59 +504,29 @@ export default function CollectionScreen() {
         />
       )}
 
-      {/* Quick Filter Chips & Items Section Header */}
+      {/* Sliding Segmented Filter Tray & Items Section Header */}
       {collectionItems.length > 0 && (
         <>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickFilterScroll}
-            style={styles.quickFilterRow}
-          >
-            {quickFilters.map((chip) => {
-              const isActive = filterType === chip.id;
-              return (
-                <TouchableOpacity
-                  key={chip.id}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setFilterType(chip.id);
-                  }}
-                  accessibilityRole="tab"
-                  accessibilityLabel={`${chip.label} (${chip.count})`}
-                  accessibilityState={{ selected: isActive }}
-                  style={[
-                    styles.filterPill,
-                    {
-                      borderColor: isDark && !isActive ? "#4A4640" : "#000000",
-                      backgroundColor: isActive ? "#F7CB54" : theme.surface,
-                    },
-                    isActive && styles.filterPillShadow,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      { color: isActive ? "#000000" : theme.text },
-                    ]}
-                    maxFontSizeMultiplier={1.25}
-                  >
-                    {chip.label} ({chip.count})
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+          <CollectionFilterTray
+            tabs={filterTabs}
+            activeFilter={filterType}
+            onSelectFilter={setFilterType}
+          />
 
           <View style={styles.itemsSectionHead}>
             <Text
               style={[
                 styles.sectionLabel,
-                { color: theme.textMuted, marginBottom: 0 },
+                styles.itemsSectionLabel,
+                { color: theme.textMuted },
               ]}
+              numberOfLines={1}
             >
-              SIMPANAN ({displayedItems.length})
+              {getCollectionItemsHeading(
+                filterType,
+                displayedItems.length,
+                debouncedSearchQuery
+              )}
             </Text>
 
             <View style={styles.sortContainer}>
@@ -522,77 +647,52 @@ export default function CollectionScreen() {
       style={[styles.container, { backgroundColor: theme.background }]}
     >
       <ScreenEntrance triggerKey={id}>
-        {/* Top Header */}
-        <View style={[styles.header, { borderBottomColor: theme.border }]}>
-          <TouchableOpacity
-            style={[
-              styles.iconSquareBtn,
-              {
-                backgroundColor: theme.surface,
-                borderColor: isDark ? "#4A4640" : "#000000",
-              },
-            ]}
-            onPress={() => {
-              Haptics.selectionAsync();
-              if (!currentCollection.parentId) {
-                router.replace("/home");
-              } else {
-                safeBack(router, `/collection/${currentCollection.parentId}`);
-              }
-            }}
-            accessibilityLabel="Kembali"
-          >
-            <ChevronLeft size={22} color={theme.text} />
-          </TouchableOpacity>
+        <NeoHeader
+          title={currentCollection.name}
+          subtitle={
+            isSubcollection
+              ? `${collectionItems.length} simpanan`
+              : `${collectionItems.length} simpanan · ${subcollections.length} subkoleksi`
+          }
+          alignTitle="left"
+          gap={10}
+          titleStyle={styles.headerTitle}
+          subtitleStyle={styles.headerSub}
+          onBack={() => {
+            if (!currentCollection.parentId) {
+              router.replace("/home");
+            } else {
+              safeBack(router, `/collection/${currentCollection.parentId}`);
+            }
+          }}
+          rightSlot={
+            <>
+              <TouchableOpacity
+                style={styles.focusBtn}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  router.push(`/focus?collectionId=${currentCollection.id}`);
+                }}
+                accessibilityLabel="Mode Fokus"
+              >
+                <Text style={styles.focusBtnText}>Mode Fokus</Text>
+              </TouchableOpacity>
 
-          <View style={styles.headerInfoCol}>
-            <Text
-              style={[styles.headerTitle, { color: theme.text }]}
-              numberOfLines={1}
-            >
-              {currentCollection.name}
-            </Text>
-            <Text style={[styles.headerSub, { color: theme.textMuted }]}>
-              {isSubcollection
-                ? `${collectionItems.length} simpanan`
-                : `${collectionItems.length} simpanan · ${subcollections.length} subkoleksi`}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.focusBtn}
-            onPress={() => {
-              Haptics.selectionAsync();
-              router.push(`/focus?collectionId=${currentCollection.id}`);
-            }}
-            accessibilityLabel="Mode Fokus"
-          >
-            <Text style={styles.focusBtnText}>Mode Fokus</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.iconSquareBtn,
-              {
-                backgroundColor: theme.surface,
-                borderColor: isDark ? "#4A4640" : "#000000",
-              },
-            ]}
-            onPress={() => {
-              Haptics.selectionAsync();
-              setShowMenuSheet(true);
-            }}
-            accessibilityLabel="Opsi Koleksi"
-          >
-            <MoreHorizontal size={20} color={theme.text} />
-          </TouchableOpacity>
-        </View>
+              <NeoHeaderIconButton
+                onPress={() => setShowMenuSheet(true)}
+                accessibilityLabel="Opsi Koleksi"
+              >
+                <MoreHorizontal size={20} color={theme.text} />
+              </NeoHeaderIconButton>
+            </>
+          }
+        />
 
         <FlatList
           key={layoutMode}
           data={displayedItems}
           numColumns={layoutMode === "grid" ? 2 : 1}
-          keyExtractor={(item, index) => `${item.id}-${index}`}
+          keyExtractor={keyExtractorById}
           columnWrapperStyle={
             layoutMode === "grid" ? styles.flatGridRow : undefined
           }
@@ -605,47 +705,33 @@ export default function CollectionScreen() {
           removeClippedSubviews={Platform.OS !== "web"}
           ListHeaderComponent={collectionListHeader}
           ListEmptyComponent={
-            <CollectionEmptyState
-              searchQuery={searchQuery}
-              filterType={filterType}
-              isDark={isDark}
-              onClearSearch={() => setSearchQuery("")}
-              onResetFilter={() => setFilterType("all")}
-              onOpenGuide={() => setShowGuideModal(true)}
-            />
-          }
-          renderItem={({ item }) => (
-            <View
-              style={
-                layoutMode === "grid"
-                  ? styles.gridHalf
-                  : styles.singleItemWrap
-              }
+            <Animated.View
+              style={{
+                opacity: listFilterAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.3, 1],
+                }),
+                transform: [
+                  {
+                    translateY: listFilterAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [6, 0],
+                    }),
+                  },
+                ],
+              }}
             >
-              <FigmaItemCard
-                item={item}
-                showCollection={false}
-                layout={layoutMode}
-                selectionMode={selectionMode}
-                isSelected={selectedIdSet.has(item.id)}
-                onPress={() => {
-                  if (selectionMode) {
-                    toggleSelectItem(item.id);
-                  } else {
-                    router.push(`/link/${item.id}`);
-                  }
-                }}
-                onLongPress={(rect) => {
-                  if (selectionMode) return;
-                  setItemActionTarget({
-                    item,
-                    rect,
-                    layout: layoutMode,
-                  });
-                }}
+              <CollectionEmptyState
+                searchQuery={searchQuery}
+                filterType={filterType}
+                isDark={isDark}
+                onClearSearch={() => setSearchQuery("")}
+                onResetFilter={() => setFilterType("all")}
+                onOpenGuide={() => setShowGuideModal(true)}
               />
-            </View>
-          )}
+            </Animated.View>
+          }
+          renderItem={renderCollectionItem}
         />
       </ScreenEntrance>
 
@@ -705,22 +791,30 @@ export default function CollectionScreen() {
       <SaveLinkSheet
         visible={showSaveSheet}
         collections={collections}
-        defaultCollectionId={currentCollection.id}
-        onClose={() => setShowSaveSheet(false)}
+        defaultCollectionId={defaultColIdForSave || currentCollection.id}
+        onClose={() => {
+          reopenSaveAfterSubRef.current = false;
+          setDefaultColIdForSave(undefined);
+          setShowSaveSheet(false);
+        }}
         onSave={(data) => {
+          reopenSaveAfterSubRef.current = false;
           const targetColId = data.collectionId || currentCollection.id;
           const saved = addLink({ ...data, collectionId: targetColId });
           setShowSaveSheet(false);
+          setDefaultColIdForSave(undefined);
           const targetColName =
             collections.find((c) => c.id === saved.collectionId)?.name ||
             currentCollection.name;
           notifyLinkSavedToast(targetColName, () =>
             router.push(`/link/${saved.id}`)
           );
+          return saved;
         }}
         onRequestCreateCollection={() => {
+          reopenSaveAfterSubRef.current = true;
           setShowSaveSheet(false);
-          setTimeout(() => setShowSubSheet(true), 200);
+          scheduleSheetTransition(() => setShowSubSheet(true));
         }}
       />
 
@@ -745,10 +839,22 @@ export default function CollectionScreen() {
         visible={showSubSheet}
         defaultParentId={currentCollection.id}
         existingCollections={collections}
-        onClose={() => setShowSubSheet(false)}
-        onSave={(data) => {
-          addCollection(data);
+        onClose={() => {
           setShowSubSheet(false);
+          if (reopenSaveAfterSubRef.current) {
+            reopenSaveAfterSubRef.current = false;
+            scheduleSheetTransition(() => setShowSaveSheet(true));
+          }
+        }}
+        onSave={(data) => {
+          const created = addCollection(data);
+          setShowSubSheet(false);
+          if (reopenSaveAfterSubRef.current) {
+            reopenSaveAfterSubRef.current = false;
+            setDefaultColIdForSave(created.id);
+            scheduleSheetTransition(() => setShowSaveSheet(true));
+            return;
+          }
           if (!data.parentId) {
             router.replace("/home");
           }
@@ -905,31 +1011,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textAlign: "center",
   },
-  header: {
-    height: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-    gap: 10,
-  },
-  iconSquareBtn: {
-    width: 42,
-    height: 42,
-    borderWidth: 2,
-    borderRadius: 8,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  headerInfoCol: {
-    flex: 1,
-    paddingRight: 6,
-  },
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
@@ -1024,22 +1105,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
-  filterPill: {
-    borderWidth: 2,
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: "transparent",
-  },
-  filterPillText: {
-    fontSize: 11,
-    fontWeight: "800",
-  },
   sectionLabel: {
     fontSize: 11,
     fontWeight: "900",
     letterSpacing: 0.8,
     marginBottom: 12,
+  },
+  itemsSectionLabel: {
+    marginBottom: 0,
+    flexShrink: 1,
+    marginRight: 8,
   },
   flatGridRow: {
     justifyContent: "space-between",
@@ -1047,20 +1122,6 @@ const styles = StyleSheet.create({
   gridHalf: {
     width: "47.5%",
     marginBottom: 18,
-  },
-  quickFilterRow: {
-    marginBottom: 14,
-  },
-  quickFilterScroll: {
-    gap: 8,
-    paddingRight: 4,
-  },
-  filterPillShadow: {
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
   },
   compactToolBtn: {
     flexDirection: "row",

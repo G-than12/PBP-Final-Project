@@ -42,6 +42,7 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   lastBackupDate?: string;
   lastCloudSyncAt?: number | null;
+  settingsUpdatedAt?: number | null;
 }
 
 export interface SyncTombstone {

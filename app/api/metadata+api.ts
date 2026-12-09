@@ -1,9 +1,14 @@
 import {
   extractDirectMetadata,
   isFetchableUrl,
-  isPrivateOrBlockedHost,
   normalizeUrl,
 } from "../../src/utils/metadataParser";
+import {
+  InvalidUrlError,
+  SsrfBlockedError,
+  assertSafePublicUrl,
+  safeServerFetch,
+} from "../../src/server/ssrfGuard";
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -18,27 +23,32 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const normalized = normalizeUrl(targetRaw);
-    const parsedTarget = new URL(normalized);
+    await assertSafePublicUrl(normalized);
 
-    if (isPrivateOrBlockedHost(parsedTarget.hostname)) {
-      return Response.json(
-        { error: "Host tidak diizinkan" },
-        { status: 403 }
-      );
-    }
-
-    const result = await extractDirectMetadata(normalized);
+    const result = await extractDirectMetadata(normalized, {
+      serverFetch: (url, opts) =>
+        safeServerFetch(url, {
+          headers: opts?.headers,
+          signal: opts?.signal,
+        }),
+    });
     return Response.json(result, {
       status: 200,
       headers: {
         "Cache-Control": "public, max-age=300",
+        "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) {
+      return Response.json({ error: "Host tidak diizinkan" }, { status: 403 });
+    }
+    if (err instanceof InvalidUrlError) {
+      return Response.json({ error: "URL tidak valid" }, { status: 400 });
+    }
     return Response.json(
       { error: "Gagal mengambil metadata tautan" },
       { status: 500 }
     );
   }
 }
-

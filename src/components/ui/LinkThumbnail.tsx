@@ -62,7 +62,7 @@ function getVisualFallback(image?: string, tags: string[] = []) {
  * automatically resolving and warming a permanent local file cache on native
  * so expired Instagram/TikTok CDN URLs stay visible offline and long-term.
  */
-export function LinkThumbnail({
+export const LinkThumbnail = React.memo(function LinkThumbnail({
   image,
   tags = [],
   symbolSize = "md",
@@ -215,7 +215,7 @@ export function LinkThumbnail({
       {children}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

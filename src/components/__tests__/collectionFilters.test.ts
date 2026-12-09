@@ -2,8 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SavedItem } from "../../types/models";
 import {
+  buildCollectionFilterTabs,
   buildCollectionQuickFilters,
   filterAndSortCollectionItems,
+  getCollectionItemsHeading,
   getCommonTagsAmongItems,
 } from "../collection/collectionFilters";
 
@@ -142,5 +144,43 @@ describe("collectionFilters", () => {
 
     assert.deepEqual(getCommonTagsAmongItems([]), []);
     assert.deepEqual(getCommonTagsAmongItems(items), ["mudah"]);
+  });
+
+  it("builds filter dock tabs with urgent deadline flag and contextual headings", () => {
+    const now = new Date(2026, 11, 9, 10, 0, 0).getTime();
+    const soonDeadline = now + 24 * 60 * 60 * 1000;
+    const farDeadline = now + 10 * 24 * 60 * 60 * 1000;
+
+    const noDeadlineItems = [
+      makeItem({ id: "1", isPinned: false, isReviewed: true }),
+      makeItem({ id: "2", isPinned: true, isReviewed: false }),
+    ];
+    assert.deepEqual(buildCollectionFilterTabs(noDeadlineItems, now), [
+      { id: "all", label: "Semua", count: 2 },
+      { id: "unreviewed", label: "Baru", count: 1 },
+      { id: "pinned", label: "Disematkan", count: 1 },
+    ]);
+
+    const urgentItems = [
+      makeItem({ id: "1", deadline: soonDeadline, isReviewed: true }),
+      makeItem({ id: "2", isReviewed: false }),
+    ];
+    assert.deepEqual(buildCollectionFilterTabs(urgentItems, now), [
+      { id: "all", label: "Semua", count: 2 },
+      { id: "unreviewed", label: "Baru", count: 1 },
+      { id: "pinned", label: "Disematkan", count: 0 },
+      { id: "deadline", label: "Tenggat", count: 1, hasUrgent: true },
+    ]);
+
+    const nonUrgentItems = [
+      makeItem({ id: "1", deadline: farDeadline, isReviewed: true }),
+    ];
+    assert.equal(buildCollectionFilterTabs(nonUrgentItems, now)[3]?.hasUrgent, false);
+
+    assert.equal(getCollectionItemsHeading("all", 5, ""), "5 SIMPANAN");
+    assert.equal(getCollectionItemsHeading("unreviewed", 2, ""), "2 BARU");
+    assert.equal(getCollectionItemsHeading("pinned", 1, ""), "1 DISEMATKAN");
+    assert.equal(getCollectionItemsHeading("deadline", 3, ""), "3 TENGGAT");
+    assert.equal(getCollectionItemsHeading("pinned", 1, "resep"), "1 HASIL");
   });
 });

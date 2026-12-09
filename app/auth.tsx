@@ -26,6 +26,7 @@ import {
   isSupabaseConfigured,
 } from "../src/lib/supabase";
 import {
+  applyRecoverySessionFromUrl,
   completeOAuthSessionFromUrl,
   getCurrentSupabaseUser,
   signInWithGoogleSupabase,
@@ -62,9 +63,9 @@ const RESEND_OTP_COOLDOWN_SECONDS = 60;
 
 export default function AuthScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ from?: string; recovery?: string }>();
+  const params = useLocalSearchParams<{ from?: string }>();
   const fromOnboarding = params.from === "onboarding";
-  const initialRecovery = params.recovery === "1" || isPasswordRecoveryPending();
+  const initialRecovery = isPasswordRecoveryPending();
 
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
@@ -145,6 +146,7 @@ export default function AuthScreen() {
 
   const completeAuthWorkspaceAndToast = useCallback(
     async (user: SupabaseUserInfo, message: string) => {
+      const prevCloudSync = useSimpanInStore.getState().settings.cloudSyncEnabled;
       if (user.id) {
         prepareWorkspaceForAuthenticatedUser(
           user.id,
@@ -152,7 +154,12 @@ export default function AuthScreen() {
         );
       }
       setCloudSync(true);
-      await runFullCloudSync({ enableCloudSync: true });
+      try {
+        await runFullCloudSync({ enableCloudSync: true });
+      } catch (err) {
+        setCloudSync(prevCloudSync);
+        throw err;
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       showNeoToast({
         message,
@@ -199,19 +206,14 @@ export default function AuthScreen() {
   );
 
   useEffect(() => {
-    if (params.recovery === "1") {
-      setRecoveryStep("new_password");
-      setOtpStep(false);
-    }
-  }, [params.recovery]);
-
-  useEffect(() => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
-      const parsed = parseSupabaseAuthRedirectUrl(window.location.href);
+      const currentHref = window.location.href;
+      const parsed = parseSupabaseAuthRedirectUrl(currentHref);
+      const cleanUrl = `${window.location.pathname}${
+        fromOnboarding ? "?from=onboarding" : ""
+      }`;
+
       if (parsed.error || parsed.errorDescription) {
-        const cleanUrl = `${window.location.pathname}${
-          fromOnboarding ? "?from=onboarding" : ""
-        }`;
         window.history.replaceState(null, "", cleanUrl);
         setFeedback({
           type: "error",
@@ -219,9 +221,35 @@ export default function AuthScreen() {
             message: parsed.errorDescription || parsed.error,
           }),
         });
-      } else if (!parsed.isRecovery && (parsed.accessToken || parsed.code)) {
+      } else if (parsed.isRecovery) {
+        window.history.replaceState(null, "", cleanUrl);
+        setIsLoading(true);
+        applyRecoverySessionFromUrl(currentHref)
+          .then((verified) => {
+            if (verified) {
+              setPasswordRecoveryPending(true);
+              setOtpStep(false);
+              setRecoveryStep("new_password");
+              setFeedback({
+                type: "info",
+                text: "Tautan pemulihan terverifikasi. Silakan buat kata sandi baru.",
+              });
+            }
+          })
+          .catch((err) => {
+            setPasswordRecoveryPending(false);
+            setFeedback({
+              type: "error",
+              text: translateAuthError(err),
+            });
+          })
+          .finally(() => {
+            setIsLoading(false);
+          });
+      } else if (parsed.accessToken || parsed.code) {
+        window.history.replaceState(null, "", cleanUrl);
         setIsGoogleLoading(true);
-        completeOAuthSessionFromUrl(window.location.href)
+        completeOAuthSessionFromUrl(currentHref)
           .then((user) => {
             if (user) {
               return finalizeAuthenticatedUser(user, "google");
@@ -410,12 +438,20 @@ export default function AuthScreen() {
       if (authMode === "login" && rawMsg.includes("email not confirmed")) {
         setOtpStep(true);
         setOtpCode("");
-        resendSignupOtp(email).catch(() => {});
-        setResendCooldown(RESEND_OTP_COOLDOWN_SECONDS);
+        let otpResent = false;
+        try {
+          await resendSignupOtp(email);
+          otpResent = true;
+          setResendCooldown(RESEND_OTP_COOLDOWN_SECONDS);
+        } catch {
+          otpResent = false;
+        }
         showFeedback(
           "info",
           "Verifikasi Email Diperlukan",
-          `Akun belum diverifikasi. Kami telah mengirim ulang kode OTP ke ${email.trim()}.`
+          otpResent
+            ? `Akun belum diverifikasi. Kami telah mengirim ulang kode OTP ke ${email.trim()}.`
+            : `Akun belum diverifikasi. Masukkan kode OTP dari emailmu atau tekan Kirim Ulang di ${email.trim()}.`
         );
       } else if (authMode === "login" && rawMsg.includes("invalid login credentials")) {
         const nextAttempts = failedAttempts + 1;
@@ -565,10 +601,11 @@ export default function AuthScreen() {
     }
 
     Haptics.selectionAsync();
+    isSubmittingEmailRef.current = true;
+    setPasswordRecoveryPending(true);
     setIsLoading(true);
     try {
       await verifyRecoveryOtp(email, cleanOtp);
-      setPasswordRecoveryPending(true);
       setRecoveryStep("new_password");
       showFeedback(
         "success",
@@ -576,8 +613,10 @@ export default function AuthScreen() {
         "Sekarang masukkan kata sandi baru untuk akunmu."
       );
     } catch (err: unknown) {
+      setPasswordRecoveryPending(false);
       showFeedback("error", "Verifikasi Gagal", translateAuthError(err));
     } finally {
+      isSubmittingEmailRef.current = false;
       setIsLoading(false);
     }
   };

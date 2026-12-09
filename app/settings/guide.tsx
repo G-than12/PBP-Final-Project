@@ -1,8 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   ScrollView,
   StyleSheet,
 } from "react-native";
@@ -10,7 +9,6 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
-  ChevronLeft,
   Share2,
   Copy,
   FolderPlus,
@@ -20,9 +18,14 @@ import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
+import { NeoHeader } from "../../src/components/ui/NeoHeader";
 import { SaveLinkSheet } from "../../src/components/sheets/SaveLinkSheet";
 import { CollectionFormSheet } from "../../src/components/sheets/CollectionFormSheet";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
+import {
+  SettingsSection,
+  settingsSharedStyles,
+} from "../../src/components/settings/SettingsShared";
 import { safeBack } from "../../src/utils/navigation";
 import { notifyLinkSavedToast } from "../../src/utils/feedbackActions";
 
@@ -73,138 +76,151 @@ export default function GuideScreen() {
 
   const [showSimulateSheet, setShowSimulateSheet] = useState(false);
   const [showCreateCollection, setShowCreateCollection] = useState(false);
+  const [defaultColIdForSave, setDefaultColIdForSave] = useState<string | undefined>(undefined);
+  const reopenSaveAfterCreateRef = useRef(false);
+  const sheetTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleSheetTransition = (fn: () => void) => {
+    if (sheetTransitionTimerRef.current) {
+      clearTimeout(sheetTransitionTimerRef.current);
+    }
+    sheetTransitionTimerRef.current = setTimeout(() => {
+      sheetTransitionTimerRef.current = null;
+      fn();
+    }, 200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (sheetTransitionTimerRef.current) {
+        clearTimeout(sheetTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   return (
     <SafeAreaView
       edges={["top"]}
-      style={[styles.container, { backgroundColor: theme.background }]}
+      style={[settingsSharedStyles.container, { backgroundColor: theme.background }]}
     >
       <ScreenEntrance>
-      {/* Top App Bar */}
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <TouchableOpacity
-          style={[
-            styles.backBtn,
-            { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-          ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            safeBack(router, "/settings");
-          }}
-          accessibilityLabel="Kembali"
+        <NeoHeader
+          title="Panduan Simpan Link"
+          onBack={() => safeBack(router, "/settings")}
+        />
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={settingsSharedStyles.scrollContent}
         >
-          <ChevronLeft size={22} color={theme.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>
-          Panduan Simpan Link
-        </Text>
-        <View style={styles.headerRightSpace} />
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* 4 Interactive Steps */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            4 LANGKAH MUDAH
-          </Text>
-
-          {TUTORIAL_STEPS.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <NeoCard
-                key={item.step}
-                color={theme.card}
-                style={styles.stepCard}
-              >
-                <View style={styles.stepRow}>
-                  <View
-                    style={[
-                      styles.stepBadge,
-                      { backgroundColor: item.badgeColor },
-                    ]}
-                  >
-                    <Text style={styles.stepBadgeNumber}>{item.step}</Text>
-                  </View>
-                  <View style={styles.stepTextCol}>
-                    <View style={styles.stepTitleRow}>
-                      <Text style={[styles.stepTitle, { color: theme.text }]}>
-                        {item.title}
-                      </Text>
-                      <IconComp size={18} color={theme.text} />
-                    </View>
-                    <Text
-                      style={[styles.stepDesc, { color: theme.textMuted }]}
+          <SettingsSection title="4 LANGKAH MUDAH" theme={theme}>
+            {TUTORIAL_STEPS.map((item) => {
+              const IconComp = item.icon;
+              return (
+                <NeoCard
+                  key={item.step}
+                  color={theme.card}
+                  style={styles.stepCard}
+                >
+                  <View style={styles.stepRow}>
+                    <View
+                      style={[
+                        styles.stepBadge,
+                        { backgroundColor: item.badgeColor },
+                      ]}
                     >
-                      {item.description}
-                    </Text>
+                      <Text style={styles.stepBadgeNumber}>{item.step}</Text>
+                    </View>
+                    <View style={styles.stepTextCol}>
+                      <View style={styles.stepTitleRow}>
+                        <Text style={[styles.stepTitle, { color: theme.text }]}>
+                          {item.title}
+                        </Text>
+                        <IconComp size={18} color={theme.text} />
+                      </View>
+                      <Text
+                        style={[styles.stepDesc, { color: theme.textMuted }]}
+                      >
+                        {item.description}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              </NeoCard>
-            );
-          })}
-        </View>
+                </NeoCard>
+              );
+            })}
+          </SettingsSection>
 
-        {/* Interactive Simulation Trigger */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            COBA LANGSUNG
-          </Text>
-          <NeoCard color={theme.card} style={styles.cardBox}>
-            <Text style={[styles.simTitle, { color: theme.text }]}>
-              Coba simpan tautan sekarang
-            </Text>
-            <Text style={[styles.simSub, { color: theme.textMuted }]}>
-              Buka form simpan untuk menempel tautan, memilih folder, dan memasang pengingat.
-            </Text>
-            <View style={styles.simBtnWrapper}>
-              <NeoButton
-                variant="yellow"
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setShowSimulateSheet(true);
-                }}
-                icon={<FolderPlus size={18} color="#000000" />}
-              >
-                Buka Form Simpan Tautan
-              </NeoButton>
-            </View>
-          </NeoCard>
-        </View>
-      </ScrollView>
+          <SettingsSection title="COBA LANGSUNG" theme={theme}>
+            <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+              <Text style={[styles.simTitle, { color: theme.text }]}>
+                Coba simpan tautan sekarang
+              </Text>
+              <Text style={[styles.simSub, { color: theme.textMuted }]}>
+                Buka form simpan untuk menempel tautan, memilih folder, dan memasang pengingat.
+              </Text>
+              <View style={styles.simBtnWrapper}>
+                <NeoButton
+                  variant="yellow"
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setShowSimulateSheet(true);
+                  }}
+                  icon={<FolderPlus size={18} color="#000000" />}
+                >
+                  Buka Form Simpan Tautan
+                </NeoButton>
+              </View>
+            </NeoCard>
+          </SettingsSection>
+        </ScrollView>
       </ScreenEntrance>
 
-      {/* Save Link Sheet Trigger */}
       <SaveLinkSheet
         visible={showSimulateSheet}
         collections={collections}
-        onClose={() => setShowSimulateSheet(false)}
+        defaultCollectionId={defaultColIdForSave}
+        onClose={() => {
+          reopenSaveAfterCreateRef.current = false;
+          setDefaultColIdForSave(undefined);
+          setShowSimulateSheet(false);
+        }}
         onSave={(data) => {
+          reopenSaveAfterCreateRef.current = false;
           const saved = addLink(data);
           setShowSimulateSheet(false);
+          setDefaultColIdForSave(undefined);
           const targetColName =
             collections.find((c) => c.id === saved.collectionId)?.name || "Utama";
           notifyLinkSavedToast(targetColName, () =>
             router.push(`/link/${saved.id}`)
           );
+          return saved;
         }}
         onRequestCreateCollection={() => {
+          reopenSaveAfterCreateRef.current = true;
           setShowSimulateSheet(false);
-          setTimeout(() => setShowCreateCollection(true), 200);
+          scheduleSheetTransition(() => setShowCreateCollection(true));
         }}
       />
 
-      {/* Collection Form Sheet */}
       <CollectionFormSheet
         visible={showCreateCollection}
         existingCollections={collections}
-        onClose={() => setShowCreateCollection(false)}
-        onSave={(data) => {
-          addCollection(data);
+        onClose={() => {
           setShowCreateCollection(false);
-          setTimeout(() => setShowSimulateSheet(true), 200);
+          if (reopenSaveAfterCreateRef.current) {
+            reopenSaveAfterCreateRef.current = false;
+            scheduleSheetTransition(() => setShowSimulateSheet(true));
+          }
+        }}
+        onSave={(data) => {
+          const created = addCollection(data);
+          setShowCreateCollection(false);
+          if (reopenSaveAfterCreateRef.current) {
+            reopenSaveAfterCreateRef.current = false;
+            setDefaultColIdForSave(created.id);
+            scheduleSheetTransition(() => setShowSimulateSheet(true));
+          }
         }}
       />
     </SafeAreaView>
@@ -212,52 +228,6 @@ export default function GuideScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    height: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
-    borderWidth: 2,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "900",
-    letterSpacing: -0.3,
-  },
-  headerRightSpace: {
-    width: 42,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  section: {
-    marginBottom: 22,
-  },
-  sectionHeading: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.6,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
   stepCard: {
     padding: 14,
     marginBottom: 10,
@@ -297,9 +267,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginTop: 4,
-  },
-  cardBox: {
-    padding: 16,
   },
   simTitle: {
     fontSize: 15,

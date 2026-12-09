@@ -1,3 +1,5 @@
+import { isHostnameMatch, isSafeRemoteHttpUrl } from "./urlUtils";
+
 export const THUMBNAIL_BUCKET = "thumbnails";
 export const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
 
@@ -78,11 +80,11 @@ export function isVolatileCdnImageUrl(url?: string | null): boolean {
   try {
     const host = new URL(url.trim()).hostname.toLowerCase();
     return (
-      host.includes("cdninstagram.com") ||
-      host.includes("fbcdn.net") ||
-      host.includes("tiktokcdn") ||
-      host.includes("ibytedtos.com") ||
-      host.includes("byteoversea.com")
+      isHostnameMatch(host, "cdninstagram.com") ||
+      isHostnameMatch(host, "fbcdn.net") ||
+      isHostnameMatch(host, "ibytedtos.com") ||
+      isHostnameMatch(host, "byteoversea.com") ||
+      /(?:^|\.)tiktokcdn(?:-[a-z0-9]+)?\.[a-z]{2,}$/i.test(host)
     );
   } catch {
     return false;
@@ -95,7 +97,7 @@ export function shouldMirrorThumbnailUrl(
 ): boolean {
   if (!imageUrl) return false;
   const trimmed = imageUrl.trim();
-  if (!/^https?:\/\//i.test(trimmed)) return false;
+  if (!isSafeRemoteHttpUrl(trimmed)) return false;
   if (isSupabaseThumbnailUrl(trimmed, supabaseBaseUrl)) return false;
   return true;
 }

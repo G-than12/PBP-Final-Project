@@ -53,7 +53,7 @@ export interface TagBadgeProps {
   isActive?: boolean;
 }
 
-export function TagBadge({
+export const TagBadge = React.memo(function TagBadge({
   name,
   count,
   onPress,
@@ -163,7 +163,7 @@ export function TagBadge({
   }
 
   return badgeContent;
-}
+});
 
 const styles = StyleSheet.create({
   outerContainer: {

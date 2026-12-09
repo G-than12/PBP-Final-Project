@@ -8,8 +8,36 @@ import { sanitizeCollectionHierarchy } from "./collectionHierarchy";
 import {
   getEntityUpdatedAt,
   parseTimestampMs,
-  recordTombstone,
+  recordTombstones,
 } from "./syncMerge";
+import { preserveFormattingDescription } from "./textCleaners";
+import {
+  isFetchableUrl,
+  isImageUrl,
+  isPrivateOrBlockedHost,
+  normalizeUrl,
+} from "./urlUtils";
+
+const MAX_BACKUP_COLLECTIONS = 2_000;
+const MAX_BACKUP_ITEMS = 20_000;
+const MAX_BACKUP_SKEW_MS = 5 * 60 * 1000;
+const SAFE_ENTITY_ID_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
+const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+const ICON_NAME_REGEX = /^[a-z0-9_-]{1,32}$/i;
+
+function clampBackupTimestamp(ts: number, maxAllowed: number): number {
+  return Math.min(ts, maxAllowed);
+}
+
+function isSafeBackupUrl(rawUrl: string): boolean {
+  if (!isFetchableUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(normalizeUrl(rawUrl));
+    return !isPrivateOrBlockedHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export type BackupImportMode = "merge" | "replace";
 
@@ -47,10 +75,11 @@ function sanitizeStringArray(raw: unknown): string[] {
   const result: string[] = [];
   for (const entry of raw) {
     if (typeof entry !== "string") continue;
-    const trimmed = entry.trim();
+    const trimmed = entry.trim().slice(0, 64);
     if (!trimmed || seen.has(trimmed)) continue;
     seen.add(trimmed);
     result.push(trimmed);
+    if (result.length >= 50) break;
   }
   return result;
 }
@@ -61,43 +90,46 @@ function sanitizeBackupCollections(
   fallbackNow: number
 ): Collection[] {
   const byId = new Map<string, Collection>();
+  const maxAllowedTs = fallbackNow + MAX_BACKUP_SKEW_MS;
 
   for (const raw of rawList) {
     if (!raw || typeof raw !== "object") continue;
     const obj = raw as Record<string, unknown>;
     const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
-    if (!rawId) continue;
+    if (!rawId || !SAFE_ENTITY_ID_REGEX.test(rawId)) continue;
 
-    const isSys = rawId === systemCollection.id || Boolean(obj.isSystem);
-    const createdAt = parseTimestampMs(obj.createdAt) ?? fallbackNow;
-    const updatedAt = Math.max(
+    const isSys = rawId === systemCollection.id;
+    const rawCreatedAt = parseTimestampMs(obj.createdAt) ?? fallbackNow;
+    const createdAt = clampBackupTimestamp(rawCreatedAt, maxAllowedTs);
+    const rawUpdatedAt = Math.max(
       parseTimestampMs(obj.updatedAt) ?? createdAt,
       createdAt
     );
+    const updatedAt = clampBackupTimestamp(rawUpdatedAt, maxAllowedTs);
+    const rawColor = typeof obj.color === "string" ? obj.color.trim() : "";
+    const rawIcon = typeof obj.icon === "string" ? obj.icon.trim() : "";
+    const rawParentId =
+      typeof obj.parentId === "string" ? obj.parentId.trim() : "";
 
     const candidate: Collection = {
       id: rawId,
       name:
         typeof obj.name === "string" && obj.name.trim()
-          ? obj.name.trim()
+          ? obj.name.trim().slice(0, 80)
           : isSys
           ? systemCollection.name
           : "Koleksi",
-      color:
-        typeof obj.color === "string" && obj.color.trim()
-          ? obj.color.trim()
-          : DEFAULT_COLLECTION_COLOR,
-      icon:
-        typeof obj.icon === "string" && obj.icon.trim()
-          ? obj.icon.trim()
-          : isSys
-          ? systemCollection.icon
-          : "folder",
+      color: HEX_COLOR_REGEX.test(rawColor) ? rawColor : DEFAULT_COLLECTION_COLOR,
+      icon: ICON_NAME_REGEX.test(rawIcon)
+        ? rawIcon
+        : isSys
+        ? systemCollection.icon
+        : "folder",
       isSystem: isSys,
       parentId: isSys
         ? null
-        : typeof obj.parentId === "string" && obj.parentId.trim()
-        ? obj.parentId.trim()
+        : rawParentId && SAFE_ENTITY_ID_REGEX.test(rawParentId)
+        ? rawParentId
         : null,
       createdAt,
       updatedAt,
@@ -118,24 +150,30 @@ function sanitizeBackupItems(
   fallbackNow: number
 ): SavedItem[] {
   const byId = new Map<string, SavedItem>();
+  const maxAllowedTs = fallbackNow + MAX_BACKUP_SKEW_MS;
 
   for (const raw of rawList) {
     if (!raw || typeof raw !== "object") continue;
     const obj = raw as Record<string, unknown>;
     const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
-    if (!rawId) continue;
+    if (!rawId || !SAFE_ENTITY_ID_REGEX.test(rawId)) continue;
 
-    const url = typeof obj.url === "string" ? obj.url.trim() : "";
+    const rawUrl = typeof obj.url === "string" ? obj.url.trim() : "";
+    if (!rawUrl || !isSafeBackupUrl(rawUrl)) continue;
+    const url = rawUrl.slice(0, 2048);
+
     const title =
       typeof obj.title === "string" && obj.title.trim()
-        ? obj.title.trim()
+        ? obj.title.trim().slice(0, 300)
         : url || "Tautan";
 
-    const createdAt = parseTimestampMs(obj.createdAt) ?? fallbackNow;
-    const updatedAt = Math.max(
+    const rawCreatedAt = parseTimestampMs(obj.createdAt) ?? fallbackNow;
+    const createdAt = clampBackupTimestamp(rawCreatedAt, maxAllowedTs);
+    const rawUpdatedAt = Math.max(
       parseTimestampMs(obj.updatedAt) ?? createdAt,
       createdAt
     );
+    const updatedAt = clampBackupTimestamp(rawUpdatedAt, maxAllowedTs);
     const deadline = parseTimestampMs(obj.deadline);
     const customReminderTime = parseTimestampMs(obj.customReminderTime);
     const reminderTiming =
@@ -146,28 +184,39 @@ function sanitizeBackupItems(
         ? obj.reminderTiming
         : null;
 
+    const rawCollectionId =
+      typeof obj.collectionId === "string" ? obj.collectionId.trim() : "";
+    const rawImage = typeof obj.image === "string" ? obj.image.trim() : "";
+    const rawDescription =
+      typeof obj.description === "string"
+        ? preserveFormattingDescription(obj.description.slice(0, 10_000))
+        : "";
+
     const candidate: SavedItem = {
       id: rawId,
       url,
       title,
-      description: typeof obj.description === "string" ? obj.description : "",
+      description: rawDescription,
       source:
         typeof obj.source === "string" && obj.source.trim()
-          ? obj.source.trim()
+          ? obj.source.trim().slice(0, 50)
           : "Web",
       collectionId:
-        typeof obj.collectionId === "string" && obj.collectionId.trim()
-          ? obj.collectionId.trim()
+        rawCollectionId && SAFE_ENTITY_ID_REGEX.test(rawCollectionId)
+          ? rawCollectionId
           : "inbox",
       isPinned: Boolean(obj.isPinned),
       isReviewed: Boolean(obj.isReviewed),
       tags: sanitizeStringArray(obj.tags),
-      notes: typeof obj.notes === "string" ? obj.notes : "",
+      notes: typeof obj.notes === "string" ? obj.notes.slice(0, 10_000) : "",
       createdAt,
       updatedAt,
       deletedAt: null,
-      image: typeof obj.image === "string" && obj.image.trim() ? obj.image : undefined,
-      author: typeof obj.author === "string" && obj.author.trim() ? obj.author : undefined,
+      image: rawImage && isImageUrl(rawImage) ? rawImage : undefined,
+      author:
+        typeof obj.author === "string" && obj.author.trim()
+          ? obj.author.trim().slice(0, 120)
+          : undefined,
       deadline,
       reminderTiming,
       // Local OS notification IDs from another export session/device are invalid locally
@@ -198,7 +247,10 @@ function sanitizeBackupSettings(raw: unknown): Partial<AppSettings> {
     typeof obj.homeTitle[0] === "string" &&
     typeof obj.homeTitle[1] === "string"
   ) {
-    settings.homeTitle = [obj.homeTitle[0], obj.homeTitle[1]];
+    settings.homeTitle = [
+      obj.homeTitle[0].slice(0, 120),
+      obj.homeTitle[1].slice(0, 120),
+    ];
   }
   if (typeof obj.cloudSyncEnabled === "boolean") {
     settings.cloudSyncEnabled = obj.cloudSyncEnabled;
@@ -230,8 +282,26 @@ export function parseBackupJson(
   }
 
   const obj = raw as Record<string, unknown>;
+  if (obj.app !== undefined && obj.app !== "SimpanIn") {
+    throw new Error("Berkas cadangan bukan berasal dari SimpanIn.");
+  }
+  if (
+    obj.version !== undefined &&
+    (typeof obj.version !== "string" || !/^[12](?:\.\d+)*$/.test(obj.version.trim()))
+  ) {
+    throw new Error("Versi berkas cadangan tidak didukung.");
+  }
   if (!Array.isArray(obj.collections)) {
     throw new Error("Format berkas tidak valid: Koleksi tidak ditemukan.");
+  }
+  if (obj.items !== undefined && !Array.isArray(obj.items)) {
+    throw new Error("Format berkas tidak valid: Daftar tautan rusak.");
+  }
+  if (obj.collections.length > MAX_BACKUP_COLLECTIONS) {
+    throw new Error("Jumlah koleksi dalam cadangan melebihi batas maksimal.");
+  }
+  if (Array.isArray(obj.items) && obj.items.length > MAX_BACKUP_ITEMS) {
+    throw new Error("Jumlah tautan dalam cadangan melebihi batas maksimal.");
   }
 
   const collections = sanitizeBackupCollections(
@@ -585,11 +655,7 @@ export function buildReplaceBackupDatabase(params: {
     systemCollection,
     now
   );
-  if (
-    !sanitizedColsInput.some(
-      (c) => c.id === systemCollection.id || c.isSystem
-    )
-  ) {
+  if (!sanitizedColsInput.some((c) => c.id === systemCollection.id)) {
     sanitizedColsInput.unshift({
       ...systemCollection,
       updatedAt: getEntityUpdatedAt(systemCollection),
@@ -624,26 +690,30 @@ export function buildReplaceBackupDatabase(params: {
 
   const nextItemIds = new Set(items.map((it) => it.id));
 
-  let nextDeletedCols = localDeletedCollections.filter(
+  const filteredCols = localDeletedCollections.filter(
     (t) => !validColIds.has(t.id)
   );
   const deletedCollectionIds: string[] = [];
+  const colTombEntries: Array<{ id: string; timestamp: number }> = [];
   for (const localCol of localCollections) {
     if (localCol.id === systemCollection.id || localCol.isSystem) continue;
     if (!validColIds.has(localCol.id)) {
-      nextDeletedCols = recordTombstone(nextDeletedCols, localCol.id, now);
       deletedCollectionIds.push(localCol.id);
+      colTombEntries.push({ id: localCol.id, timestamp: now });
     }
   }
+  const nextDeletedCols = recordTombstones(filteredCols, colTombEntries);
 
-  let nextDeletedItems = localDeletedItems.filter((t) => !nextItemIds.has(t.id));
+  const filteredItems = localDeletedItems.filter((t) => !nextItemIds.has(t.id));
   const deletedItemIds: string[] = [];
+  const itemTombEntries: Array<{ id: string; timestamp: number }> = [];
   for (const localItem of localItems) {
     if (!nextItemIds.has(localItem.id)) {
-      nextDeletedItems = recordTombstone(nextDeletedItems, localItem.id, now);
       deletedItemIds.push(localItem.id);
+      itemTombEntries.push({ id: localItem.id, timestamp: now });
     }
   }
+  const nextDeletedItems = recordTombstones(filteredItems, itemTombEntries);
 
   return {
     collections: cols,

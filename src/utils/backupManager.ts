@@ -65,13 +65,22 @@ export async function exportBackup(): Promise<boolean> {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore revoke failure
+        }
+      }, 1000);
       store.setLastBackupDate(exportedAt);
       return true;
     }
 
     // Native Mobile (iOS / Android)
     const targetDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+    if (!targetDir) {
+      throw new Error("Direktori penyimpanan lokal tidak tersedia.");
+    }
     const filePath = `${targetDir}${fileName}`;
 
     await FileSystem.writeAsStringAsync(filePath, jsonString, {
@@ -107,7 +116,15 @@ export async function pickBackupFile(): Promise<PickedBackupResult> {
       return { canceled: true };
     }
 
+    const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
     const asset = result.assets[0];
+    if (typeof asset.size === "number" && asset.size > MAX_BACKUP_FILE_BYTES) {
+      return {
+        canceled: false,
+        error: "Ukuran berkas cadangan melebihi batas 10 MB.",
+      };
+    }
+
     let content = "";
 
     if (Platform.OS === "web" && asset.file) {
@@ -119,6 +136,13 @@ export async function pickBackupFile(): Promise<PickedBackupResult> {
       content = await FileSystem.readAsStringAsync(asset.uri, {
         encoding: FileSystem.EncodingType.UTF8,
       });
+    }
+
+    if (content.length > MAX_BACKUP_FILE_BYTES) {
+      return {
+        canceled: false,
+        error: "Ukuran berkas cadangan melebihi batas 10 MB.",
+      };
     }
 
     const parsed = parseBackupJson(content, SYSTEM_COLLECTION);

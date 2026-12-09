@@ -17,7 +17,72 @@ interface ArchiveMediaGridProps {
   listRef?: React.RefObject<React.ComponentRef<typeof FlatList<SavedItem>> | null>;
 }
 
-export function ArchiveMediaGrid({
+const keyExtractorById = (item: SavedItem) => item.id;
+
+interface ArchiveMediaGridCellProps {
+  item: SavedItem;
+  isDark: boolean;
+  textColor: string;
+  onOpenItem: (id: string) => void;
+}
+
+const ArchiveMediaGridCell = React.memo(function ArchiveMediaGridCell({
+  item,
+  isDark,
+  textColor,
+  onOpenItem,
+}: ArchiveMediaGridCellProps) {
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => {
+        Haptics.selectionAsync();
+        onOpenItem(item.id);
+      }}
+      style={styles.mediaGridItem}
+    >
+      <LinkThumbnail
+        image={item.image}
+        tags={item.tags}
+        symbolSize="sm"
+        style={[
+          styles.mediaGridThumbnail,
+          { borderColor: isDark ? "#4A4640" : "#000000" },
+        ]}
+      >
+        <View
+          style={[
+            styles.mediaGridPlatformBadge,
+            {
+              backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
+              borderColor: isDark ? "#4A4640" : "#000000",
+            },
+          ]}
+        >
+          <PlatformLogo
+            platform={resolveItemPlatform(item.source, item.url)}
+            size={13}
+          />
+        </View>
+
+        <View style={styles.mediaGridDateTag}>
+          <Text style={styles.mediaGridDateText}>
+            {formatDeadlineDate(item.createdAt, { withDay: false })}
+          </Text>
+        </View>
+      </LinkThumbnail>
+
+      <Text
+        style={[styles.mediaGridTitle, { color: textColor }]}
+        numberOfLines={1}
+      >
+        {item.title}
+      </Text>
+    </TouchableOpacity>
+  );
+});
+
+export const ArchiveMediaGrid = React.memo(function ArchiveMediaGrid({
   items,
   viewSwitchAnim,
   isDark,
@@ -25,6 +90,17 @@ export function ArchiveMediaGrid({
   listRef,
 }: ArchiveMediaGridProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+  const renderMediaItem = React.useCallback(
+    ({ item }: { item: SavedItem }) => (
+      <ArchiveMediaGridCell
+        item={item}
+        isDark={isDark}
+        textColor={theme.text}
+        onOpenItem={onOpenItem}
+      />
+    ),
+    [isDark, theme.text, onOpenItem]
+  );
 
   return (
     <Animated.View
@@ -52,7 +128,7 @@ export function ArchiveMediaGrid({
       <FlatList
         ref={listRef}
         data={items}
-        keyExtractor={(item) => item.id}
+        keyExtractor={keyExtractorById}
         numColumns={3}
         columnWrapperStyle={styles.mediaGridRow}
         showsVerticalScrollIndicator={false}
@@ -104,58 +180,11 @@ export function ArchiveMediaGrid({
             </Text>
           </View>
         }
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => {
-              Haptics.selectionAsync();
-              onOpenItem(item.id);
-            }}
-            style={styles.mediaGridItem}
-          >
-            <LinkThumbnail
-              image={item.image}
-              tags={item.tags}
-              symbolSize="sm"
-              style={[
-                styles.mediaGridThumbnail,
-                { borderColor: isDark ? "#4A4640" : "#000000" },
-              ]}
-            >
-              <View
-                style={[
-                  styles.mediaGridPlatformBadge,
-                  {
-                    backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-              >
-                <PlatformLogo
-                  platform={resolveItemPlatform(item.source, item.url)}
-                  size={13}
-                />
-              </View>
-
-              <View style={styles.mediaGridDateTag}>
-                <Text style={styles.mediaGridDateText}>
-                  {formatDeadlineDate(item.createdAt, { withDay: false })}
-                </Text>
-              </View>
-            </LinkThumbnail>
-
-            <Text
-              style={[styles.mediaGridTitle, { color: theme.text }]}
-              numberOfLines={1}
-            >
-              {item.title}
-            </Text>
-          </TouchableOpacity>
-        )}
+        renderItem={renderMediaItem}
       />
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   gridSectionContainer: {

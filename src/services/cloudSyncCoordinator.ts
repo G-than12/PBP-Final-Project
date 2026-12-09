@@ -8,6 +8,7 @@ import {
 } from "../lib/supabase";
 import { getErrorMessage } from "../utils/errors";
 import { useSimpanInStore, SYSTEM_COLLECTION } from "../store/useSimpanInStore";
+import { showNeoToast } from "../store/useToastStore";
 import {
   applyRecoverySessionFromUrl,
   deleteCollectionFromSupabase,
@@ -139,8 +140,11 @@ export async function reconcileAuthWorkspaceSession(
  */
 export async function signOutAndClearLocalWorkspace(): Promise<void> {
   passwordRecoveryPending = false;
-  await signOutSupabase();
-  useSimpanInStore.getState().clearLocalWorkspaceForSignOut();
+  try {
+    await signOutSupabase();
+  } finally {
+    useSimpanInStore.getState().clearLocalWorkspaceForSignOut();
+  }
 }
 
 function isAppForegroundActive(): boolean {
@@ -251,7 +255,12 @@ export async function warmAndMirrorItemThumbnails(): Promise<void> {
 
     for (const item of candidates) {
       const latestState = useSimpanInStore.getState();
-      if (!latestState.settings.cloudSyncEnabled) break;
+      if (
+        !latestState.settings.cloudSyncEnabled ||
+        latestState.cloudOwnerUserId !== userId
+      ) {
+        break;
+      }
       const sourceUrl = item.image;
       if (!sourceUrl) continue;
 
@@ -259,9 +268,9 @@ export async function warmAndMirrorItemThumbnails(): Promise<void> {
       const publicUrl = await mirrorThumbnailToSupabaseStorage(item.id, sourceUrl);
       if (!publicUrl) continue;
 
-      const currentItem = useSimpanInStore
-        .getState()
-        .items.find((i) => i.id === item.id);
+      const postMirrorState = useSimpanInStore.getState();
+      if (postMirrorState.cloudOwnerUserId !== userId) break;
+      const currentItem = postMirrorState.items.find((i) => i.id === item.id);
       if (currentItem && currentItem.image === sourceUrl) {
         useSimpanInStore.getState().updateLink(item.id, { image: publicUrl });
       }
@@ -293,86 +302,123 @@ export async function flushPendingSyncQueue(forceAll = false): Promise<void> {
 
     const userId = await getActiveSyncUserId();
     if (!userId) return;
+    if (
+      initialState.cloudOwnerUserId &&
+      initialState.cloudOwnerUserId !== userId
+    ) {
+      return;
+    }
 
     const now = Date.now();
     const targets = forceAll
       ? getReadySyncMutations(initialState.pendingSyncQueue, Number.MAX_SAFE_INTEGER)
       : getReadySyncMutations(initialState.pendingSyncQueue, now);
 
+    // Cache entity Maps by array identity so flushing N mutations stays O(N) while observing mid-flight edits
+    let cachedColsRef = initialState.collections;
+    let cachedColMap = new Map(cachedColsRef.map((c) => [c.id, c]));
+    let cachedDelColsRef = initialState.deletedCollections;
+    let cachedDelColMap = new Map(cachedDelColsRef.map((t) => [t.id, t]));
+    let cachedItemsRef = initialState.items;
+    let cachedItemMap = new Map(cachedItemsRef.map((it) => [it.id, it]));
+    let cachedDelItemsRef = initialState.deletedItems;
+    let cachedDelItemMap = new Map(cachedDelItemsRef.map((t) => [t.id, t]));
+
     for (const mutation of targets) {
       const latestState = useSimpanInStore.getState();
-      if (!latestState.settings.cloudSyncEnabled) break;
+      if (
+        !latestState.settings.cloudSyncEnabled ||
+        latestState.cloudOwnerUserId !== userId
+      ) {
+        break;
+      }
+
+      if (latestState.collections !== cachedColsRef) {
+        cachedColsRef = latestState.collections;
+        cachedColMap = new Map(cachedColsRef.map((c) => [c.id, c]));
+      }
+      if (latestState.deletedCollections !== cachedDelColsRef) {
+        cachedDelColsRef = latestState.deletedCollections;
+        cachedDelColMap = new Map(cachedDelColsRef.map((t) => [t.id, t]));
+      }
+      if (latestState.items !== cachedItemsRef) {
+        cachedItemsRef = latestState.items;
+        cachedItemMap = new Map(cachedItemsRef.map((it) => [it.id, it]));
+      }
+      if (latestState.deletedItems !== cachedDelItemsRef) {
+        cachedDelItemsRef = latestState.deletedItems;
+        cachedDelItemMap = new Map(cachedDelItemsRef.map((t) => [t.id, t]));
+      }
 
       try {
         if (mutation.entityType === "collection") {
           if (mutation.operation === "upsert") {
-            const col = latestState.collections.find(
-              (c) => c.id === mutation.entityId
-            );
+            const col = cachedColMap.get(mutation.entityId);
             if (col) {
-              await pushCollectionToSupabase(col);
+              await pushCollectionToSupabase(col, userId);
             } else {
-              const tomb = latestState.deletedCollections.find(
-                (t) => t.id === mutation.entityId
-              );
+              const tomb = cachedDelColMap.get(mutation.entityId);
               if (tomb) {
                 await deleteCollectionFromSupabase(
                   mutation.entityId,
-                  tomb.deletedAt
+                  tomb.deletedAt,
+                  userId
                 );
               }
             }
           } else {
-            const tomb = latestState.deletedCollections.find(
-              (t) => t.id === mutation.entityId
-            );
+            const tomb = cachedDelColMap.get(mutation.entityId);
             await deleteCollectionFromSupabase(
               mutation.entityId,
-              tomb?.deletedAt ?? mutation.timestamp
+              tomb?.deletedAt ?? mutation.timestamp,
+              userId
             );
           }
         } else {
           if (mutation.operation === "upsert") {
-            const item = latestState.items.find(
-              (it) => it.id === mutation.entityId
-            );
+            const item = cachedItemMap.get(mutation.entityId);
             if (item) {
-              await pushItemToSupabase(item);
+              await pushItemToSupabase(item, userId);
             } else {
-              const tomb = latestState.deletedItems.find(
-                (t) => t.id === mutation.entityId
-              );
+              const tomb = cachedDelItemMap.get(mutation.entityId);
               if (tomb) {
-                await deleteItemFromSupabase(mutation.entityId, tomb.deletedAt);
+                await deleteItemFromSupabase(
+                  mutation.entityId,
+                  tomb.deletedAt,
+                  userId
+                );
               }
             }
           } else {
-            const tomb = latestState.deletedItems.find(
-              (t) => t.id === mutation.entityId
-            );
+            const tomb = cachedDelItemMap.get(mutation.entityId);
             await deleteItemFromSupabase(
               mutation.entityId,
-              tomb?.deletedAt ?? mutation.timestamp
+              tomb?.deletedAt ?? mutation.timestamp,
+              userId
             );
             deleteThumbnailFromSupabaseStorage(mutation.entityId).catch(() => {});
           }
         }
 
-        useSimpanInStore
-          .getState()
-          .recordQueueMutationResult(mutation.key, {
-            status: "success",
-            syncedTimestamp: mutation.timestamp,
-          });
+        const postPushState = useSimpanInStore.getState();
+        if (postPushState.cloudOwnerUserId !== userId) {
+          break;
+        }
+        postPushState.recordQueueMutationResult(mutation.key, {
+          status: "success",
+          syncedTimestamp: mutation.timestamp,
+        });
       } catch (err: unknown) {
-        useSimpanInStore
-          .getState()
-          .recordQueueMutationResult(mutation.key, {
-            status: "failed",
-            attemptTimestamp: mutation.timestamp,
-            failedAt: Date.now(),
-            errorMessage: getErrorMessage(err, "Gagal menyinkronkan ke cloud."),
-          });
+        const postErrState = useSimpanInStore.getState();
+        if (postErrState.cloudOwnerUserId !== userId) {
+          break;
+        }
+        postErrState.recordQueueMutationResult(mutation.key, {
+          status: "failed",
+          attemptTimestamp: mutation.timestamp,
+          failedAt: Date.now(),
+          errorMessage: getErrorMessage(err, "Gagal menyinkronkan ke cloud."),
+        });
       }
     }
   })().finally(() => {
@@ -398,14 +444,15 @@ export async function runFullCloudSync(options?: {
     const syncStartedAt = Date.now();
     lastAutoPullAttemptAt = syncStartedAt;
     const activeUserId = await getActiveSyncUserId();
-    if (activeUserId) {
-      useSimpanInStore
-        .getState()
-        .prepareWorkspaceForAuthenticatedUser(
-          activeUserId,
-          getConfiguredSupabaseUrl()
-        );
+    if (!activeUserId) {
+      throw new Error("Silakan masuk ke akun Supabase terlebih dahulu.");
     }
+    useSimpanInStore
+      .getState()
+      .prepareWorkspaceForAuthenticatedUser(
+        activeUserId,
+        getConfiguredSupabaseUrl()
+      );
     const state = useSimpanInStore.getState();
 
     const effectiveSettings = options?.enableCloudSync
@@ -436,21 +483,37 @@ export async function runFullCloudSync(options?: {
       }
     );
 
+    const postSyncState = useSimpanInStore.getState();
+    const currentSessionUserId = await getActiveSyncUserId();
+    if (
+      postSyncState.cloudOwnerUserId !== activeUserId ||
+      currentSessionUserId !== activeUserId
+    ) {
+      return {
+        collectionsCount: postSyncState.collections.length,
+        itemsCount: postSyncState.items.length,
+      };
+    }
+
     const syncedAt = Date.now();
-    useSimpanInStore.getState().applyCloudSyncResult({
+    postSyncState.applyCloudSyncResult({
       collections: merged.collections,
       items: merged.items,
       deletedCollections: merged.deletedCollections,
       deletedItems: merged.deletedItems,
+      remoteSettings: merged.remoteSettings,
+      expectedUserId: activeUserId,
       syncStartedAt,
       syncedAt,
     });
 
     const latest = useSimpanInStore.getState();
-    warmAndMirrorItemThumbnails().catch(() => {});
-    rescheduleUpcomingDeadlineNotifications({ promptPermission: false }).catch(
-      () => {}
-    );
+    if (latest.cloudOwnerUserId === activeUserId && latest.settings.cloudSyncEnabled) {
+      warmAndMirrorItemThumbnails().catch(() => {});
+      rescheduleUpcomingDeadlineNotifications({ promptPermission: false }).catch(
+        () => {}
+      );
+    }
     return {
       collectionsCount: latest.collections.length,
       itemsCount: latest.items.length,
@@ -526,15 +589,25 @@ export function useCloudSyncLifecycle(): void {
     const handleIncomingUrl = (url: string | null | undefined) => {
       if (!url) return;
       const parsed = parseAuthRecoveryUrl(url);
-      if (!parsed.isRecovery && !parsed.code) return;
+      if (!parsed.isRecovery) return;
       applyRecoverySessionFromUrl(url)
         .then((isRecovery) => {
-          if (isRecovery || parsed.isRecovery) {
+          if (isRecovery) {
             passwordRecoveryPending = true;
             router.replace("/auth?recovery=1");
           }
         })
-        .catch(() => {});
+        .catch((err) => {
+          passwordRecoveryPending = false;
+          showNeoToast({
+            message: getErrorMessage(
+              err,
+              "Tautan pemulihan tidak valid atau sudah kedaluwarsa"
+            ),
+            tone: "danger",
+            durationMs: 3600,
+          });
+        });
     };
 
     if (Platform.OS !== "web") {

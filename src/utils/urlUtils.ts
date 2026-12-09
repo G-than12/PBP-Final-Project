@@ -34,14 +34,38 @@ export interface ParsedMetadata {
   suggestedTags: string[];
 }
 
+const SAFE_RASTER_DATA_IMAGE_REGEX =
+  /^data:image\/(png|jpe?g|webp|gif|avif|bmp|x-icon|vnd\.microsoft\.icon);/i;
+
+function isAllowedHttpPort(parsed: URL): boolean {
+  if (!parsed.port) return true;
+  return (
+    (parsed.protocol === "http:" && parsed.port === "80") ||
+    (parsed.protocol === "https:" && parsed.port === "443")
+  );
+}
+
+function hasUrlCredentials(parsed: URL): boolean {
+  return Boolean(parsed.username || parsed.password);
+}
+
+export function isHostnameMatch(hostname: string, domain: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.$/, "");
+  const cleanDomain = domain.trim().toLowerCase().replace(/\.$/, "");
+  return host === cleanDomain || host.endsWith(`.${cleanDomain}`);
+}
+
 export function isImageUrl(value?: string | null): value is string {
   if (!value) return false;
   const trimmed = value.trim();
-  return (
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("data:image/")
-  );
+  if (!trimmed) return false;
+  if (SAFE_RASTER_DATA_IMAGE_REGEX.test(trimmed)) {
+    return trimmed.length <= 2_000_000;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return isSafeRemoteHttpUrl(trimmed);
+  }
+  return false;
 }
 
 function isPrivateIPv4Octets(a: number, b: number): boolean {
@@ -146,7 +170,9 @@ export function extractFirstUrl(rawInput: string): string {
 export function normalizeUrl(rawInput: string): string {
   const extracted = extractFirstUrl(rawInput);
   if (!extracted) return "";
-  if (/^https?:\/\//i.test(extracted)) return extracted;
+  if (/^https?:\/\//i.test(extracted)) {
+    return extracted.replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase());
+  }
   return `https://${extracted}`;
 }
 
@@ -156,8 +182,26 @@ export function isFetchableUrl(rawInput: string): boolean {
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (hasUrlCredentials(parsed) || !isAllowedHttpPort(parsed)) return false;
     const host = parsed.hostname;
     return host.includes(".") && !host.endsWith(".") && host.length >= 4;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeRemoteHttpUrl(rawInput: string): boolean {
+  const candidate = normalizeUrl(rawInput);
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (hasUrlCredentials(parsed) || !isAllowedHttpPort(parsed)) return false;
+    const host = parsed.hostname;
+    if (!host.includes(".") || host.endsWith(".") || host.length < 4) {
+      return false;
+    }
+    return !isPrivateOrBlockedHost(host);
   } catch {
     return false;
   }
@@ -594,11 +638,14 @@ export function extractYouTubeVideoId(url: string): string | null {
   try {
     const parsed = new URL(normalizeUrl(url));
     const host = parsed.hostname.toLowerCase();
-    if (host.includes("youtu.be")) {
+    if (isHostnameMatch(host, "youtu.be")) {
       const id = parsed.pathname.split("/").filter(Boolean)[0];
       return id || null;
     }
-    if (host.includes("youtube.com")) {
+    if (
+      isHostnameMatch(host, "youtube.com") ||
+      isHostnameMatch(host, "youtube-nocookie.com")
+    ) {
       const v = parsed.searchParams.get("v");
       if (v) return v;
       const parts = parsed.pathname.split("/").filter(Boolean);
@@ -618,7 +665,9 @@ export function extractXStatusParts(
   try {
     const parsed = new URL(normalizeUrl(url));
     const host = parsed.hostname.toLowerCase();
-    if (!host.includes("x.com") && !host.includes("twitter.com")) return null;
+    if (!isHostnameMatch(host, "x.com") && !isHostnameMatch(host, "twitter.com")) {
+      return null;
+    }
     const match = parsed.pathname.match(/^\/([^/]+)\/status\/(\d+)/i);
     if (!match) return null;
     return { user: match[1], id: match[2] };
@@ -630,7 +679,7 @@ export function extractXStatusParts(
 export function cleanInstagramUrlForFetch(url: string): string {
   try {
     const parsed = new URL(url);
-    if (parsed.hostname.includes("instagram.com")) {
+    if (isHostnameMatch(parsed.hostname, "instagram.com")) {
       parsed.searchParams.delete("igsh");
       parsed.searchParams.delete("igshid");
       parsed.searchParams.delete("utm_source");

@@ -1,9 +1,10 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Plus } from "lucide-react-native";
 import type { Collection, SavedItem } from "../../types/models";
 import type { ThemePalette } from "../../constants/theme";
+import { getMemoizedCollectionStats } from "../../utils/collectionStats";
 import { ManilaFolderCard, type FolderLayoutRect } from "../ui/ManilaFolderCard";
 
 interface CollectionSubfoldersSectionProps {
@@ -20,78 +21,89 @@ interface CollectionSubfoldersSectionProps {
   ) => void;
 }
 
-export function CollectionSubfoldersSection({
-  subcollections,
-  items,
-  isDark,
-  theme,
-  onPressAddSubcollection,
-  onOpenSubcollection,
-  onLongPressSubcollection,
-}: CollectionSubfoldersSectionProps) {
-  const countsByCol = useMemo(() => {
-    const total: Record<string, number> = {};
-    const fresh: Record<string, number> = {};
-    for (const item of items) {
-      total[item.collectionId] = (total[item.collectionId] || 0) + 1;
-      if (!item.isReviewed) {
-        fresh[item.collectionId] = (fresh[item.collectionId] || 0) + 1;
-      }
-    }
-    return { total, fresh };
-  }, [items]);
+export const CollectionSubfoldersSection = React.memo(
+  function CollectionSubfoldersSection({
+    subcollections,
+    items,
+    isDark,
+    theme,
+    onPressAddSubcollection,
+    onOpenSubcollection,
+    onLongPressSubcollection,
+  }: CollectionSubfoldersSectionProps) {
+    const stats = useMemo(
+      () => getMemoizedCollectionStats(subcollections, items),
+      [subcollections, items]
+    );
 
-  if (subcollections.length === 0) return null;
+    const handleOpen = useCallback(
+      (col: Collection) => {
+        onOpenSubcollection(col.id);
+      },
+      [onOpenSubcollection]
+    );
 
-  return (
-    <View style={styles.subSection}>
-      <View style={styles.subHead}>
-        <Text style={[styles.sectionLabel, { color: theme.text }]}>
-          SUBKOLEKSI ({subcollections.length})
-        </Text>
-        <TouchableOpacity
-          style={[
-            styles.addSubBtn,
-            {
-              backgroundColor: theme.surface,
-              borderColor: isDark ? "#4A4640" : "#000000",
-            },
-          ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            onPressAddSubcollection();
-          }}
-        >
-          <Plus size={12} color={theme.text} strokeWidth={3} />
-          <Text style={[styles.addSubBtnText, { color: theme.text }]}>
-            Subkoleksi
+    const handleLongPress = useCallback(
+      (rect: FolderLayoutRect, col: Collection) => {
+        onLongPressSubcollection(
+          col,
+          stats.itemCountByCollection.get(col.id) ?? 0,
+          rect
+        );
+      },
+      [onLongPressSubcollection, stats]
+    );
+
+    if (subcollections.length === 0) return null;
+
+    return (
+      <View style={styles.subSection}>
+        <View style={styles.subHead}>
+          <Text style={[styles.sectionLabel, { color: theme.text }]}>
+            SUBKOLEKSI ({subcollections.length})
           </Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={[
+              styles.addSubBtn,
+              {
+                backgroundColor: theme.surface,
+                borderColor: isDark ? "#4A4640" : "#000000",
+              },
+            ]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onPressAddSubcollection();
+            }}
+          >
+            <Plus size={12} color={theme.text} strokeWidth={3} />
+            <Text style={[styles.addSubBtnText, { color: theme.text }]}>
+              Subkoleksi
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-      <View style={styles.subGrid}>
-        {subcollections.map((sub) => {
-          const subItemCount = countsByCol.total[sub.id] || 0;
-          const subFreshCount = countsByCol.fresh[sub.id] || 0;
-          return (
-            <View key={sub.id} style={styles.gridHalf}>
-              <ManilaFolderCard
-                collection={sub}
-                itemCount={subItemCount}
-                freshCount={subFreshCount}
-                showSubcollectionCount={false}
-                onPress={() => onOpenSubcollection(sub.id)}
-                onLongPress={(rect) =>
-                  onLongPressSubcollection(sub, subItemCount, rect)
-                }
-              />
-            </View>
-          );
-        })}
+        <View style={styles.subGrid}>
+          {subcollections.map((sub) => {
+            const subItemCount = stats.itemCountByCollection.get(sub.id) ?? 0;
+            const subFreshCount = stats.freshCountByCollection.get(sub.id) ?? 0;
+            return (
+              <View key={sub.id} style={styles.gridHalf}>
+                <ManilaFolderCard
+                  collection={sub}
+                  itemCount={subItemCount}
+                  freshCount={subFreshCount}
+                  showSubcollectionCount={false}
+                  onPress={handleOpen}
+                  onLongPress={handleLongPress}
+                />
+              </View>
+            );
+          })}
+        </View>
       </View>
-    </View>
-  );
-}
+    );
+  }
+);
 
 const styles = StyleSheet.create({
   subSection: {

@@ -1,9 +1,10 @@
 import React, { useEffect } from "react";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { View, StyleSheet, Platform } from "react-native";
+import * as Notifications from "expo-notifications";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
 import { useCloudSyncLifecycle } from "../src/services/cloudSyncCoordinator";
@@ -14,8 +15,40 @@ export { NeoErrorBoundary as ErrorBoundary };
 
 export default function RootLayout() {
   useCloudSyncLifecycle();
+  const router = useRouter();
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+
+    const handleNotificationResponse = (
+      response: Notifications.NotificationResponse | null | undefined
+    ) => {
+      const targetUrl = response?.notification?.request?.content?.data?.url;
+      if (typeof targetUrl !== "string") return;
+      if (
+        /^\/link\/(?!temp_)[A-Za-z0-9_-]+$/.test(targetUrl) ||
+        targetUrl === "/focus" ||
+        targetUrl === "/calendar"
+      ) {
+        router.push(targetUrl as never);
+      }
+    };
+
+    Notifications.getLastNotificationResponseAsync?.()
+      .then((last) => {
+        if (last) handleNotificationResponse(last);
+      })
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      handleNotificationResponse(response);
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [router]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;

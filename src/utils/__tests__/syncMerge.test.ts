@@ -20,6 +20,8 @@ import {
   parseTimestampMs,
   pruneTombstones,
   recordTombstone,
+  recordTombstones,
+  removeTombstones,
   resolveAuthWorkspaceAction,
   shouldAutoPullCloudSync,
 } from "../syncMerge";
@@ -171,6 +173,45 @@ describe("syncMerge", () => {
       // Completing timestamp=9000 clears it
       queue = markMutationSucceeded(queue, "item:item_1", 9000);
       assert.equal(queue.length, 0);
+    });
+
+    it("coalesces large batch queue mutations and tombstones in O(N) via Map", () => {
+      const inputs = Array.from({ length: 4000 }, (_, i) => ({
+        entityType: "item" as const,
+        entityId: `item_${i % 1000}`,
+        operation: (i >= 3000 ? "delete" : "upsert") as "upsert" | "delete",
+        timestamp: 10_000 + i,
+      }));
+
+      const queue = enqueueSyncMutations([], inputs);
+      assert.equal(queue.length, 1000);
+      assert.equal(queue[0].operation, "delete");
+      assert.equal(queue[0].timestamp, 13_000);
+
+      const tombBatch = recordTombstones(
+        [{ id: "item_0", deletedAt: 50_000, updatedAt: 50_000 }],
+        Array.from({ length: 2000 }, (_, i) => ({
+          id: `item_${i % 1000}`,
+          timestamp: 20_000 + i,
+        }))
+      );
+      assert.equal(tombBatch.length, 1000);
+      const tomb0 = tombBatch.find((t) => t.id === "item_0");
+      assert.equal(tomb0?.deletedAt, 50_000);
+
+      const prunedBatch = removeTombstones(
+        tombBatch,
+        Array.from({ length: 500 }, (_, i) => `item_${i}`)
+      );
+      assert.equal(prunedBatch.length, 500);
+      assert.equal(
+        prunedBatch.some((t) => t.id === "item_0"),
+        false
+      );
+      assert.equal(
+        prunedBatch.some((t) => t.id === "item_500"),
+        true
+      );
     });
   });
 
@@ -554,6 +595,15 @@ describe("syncMerge", () => {
           error: "access_denied",
           errorDescription: "User cancelled",
         }
+      );
+
+      assert.equal(
+        parseAuthRecoveryUrl("http://localhost:8081/auth?recovery=1").isRecovery,
+        false
+      );
+      assert.equal(
+        parseAuthRecoveryUrl("http://localhost:8081/auth?type=recovery").isRecovery,
+        false
       );
     });
   });

@@ -30,7 +30,137 @@ interface ArchiveSelectedDateListProps {
   listRef?: React.RefObject<React.ComponentRef<typeof FlatList<SavedItem>> | null>;
 }
 
-export function ArchiveSelectedDateList({
+const keyExtractorById = (item: SavedItem) => item.id;
+
+interface ArchiveSelectedDateCardProps {
+  item: SavedItem;
+  collection?: Collection;
+  isSavedOnDate: boolean;
+  isDeadlineOnDate: boolean;
+  isDark: boolean;
+  theme: typeof THEME_LIGHT;
+  onOpenItem: (id: string) => void;
+}
+
+const ArchiveSelectedDateCard = React.memo(function ArchiveSelectedDateCard({
+  item,
+  collection,
+  isSavedOnDate,
+  isDeadlineOnDate,
+  isDark,
+  theme,
+  onOpenItem,
+}: ArchiveSelectedDateCardProps) {
+  const status = React.useMemo(
+    () => (item.deadline ? getDeadlineStatus(item.deadline) : null),
+    [item.deadline]
+  );
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={() => {
+        Haptics.selectionAsync();
+        onOpenItem(item.id);
+      }}
+      style={[
+        styles.archiveItemCard,
+        styles.archiveItemSpacing,
+        {
+          backgroundColor: theme.card,
+          borderColor: isDark ? "#4A4640" : "#000000",
+        },
+      ]}
+    >
+      <View style={styles.archiveThumbWrapper}>
+        <LinkThumbnail
+          image={item.image}
+          tags={item.tags}
+          symbolSize="sm"
+          style={[
+            styles.archiveThumbnail,
+            { borderColor: isDark ? "#4A4640" : "#000000" },
+          ]}
+        />
+        <View
+          style={[
+            styles.platformBadgeFloating,
+            {
+              backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
+              borderColor: isDark ? "#4A4640" : "#000000",
+            },
+          ]}
+        >
+          <PlatformLogo
+            platform={resolveItemPlatform(item.source, item.url)}
+            size={14}
+          />
+        </View>
+      </View>
+
+      <View style={styles.archiveCardBody}>
+        <View style={styles.archiveBadgesRow}>
+          {isSavedOnDate && (
+            <View style={styles.savedTimestampBadge}>
+              <Bookmark size={10} color="#000000" />
+              <Text style={styles.savedTimestampText}>
+                Disimpan {formatClockTime(item.createdAt)}
+              </Text>
+            </View>
+          )}
+
+          {isDeadlineOnDate && status && (
+            <View
+              style={[
+                styles.urgencyBadge,
+                status.urgency === "passed" && styles.urgencyPassed,
+                status.urgency === "urgent" && styles.urgencyUrgent,
+                status.urgency === "warning" && styles.urgencyWarning,
+              ]}
+            >
+              <Text style={styles.urgencyText}>⏰ {status.badgeLabel}</Text>
+            </View>
+          )}
+        </View>
+
+        <Text style={[styles.itemTitle, { color: theme.text }]} numberOfLines={2}>
+          {item.title}
+        </Text>
+
+        {item.notes ? (
+          <Text
+            style={[styles.itemNotes, { color: theme.textSecondary }]}
+            numberOfLines={1}
+          >
+            {item.notes}
+          </Text>
+        ) : null}
+
+        <View style={styles.itemFooter}>
+          {collection ? (
+            <View
+              style={[
+                styles.collectionTag,
+                { backgroundColor: collection.color || "#F5F0E8" },
+              ]}
+            >
+              <Folder size={11} color="#000000" />
+              <Text style={styles.collectionTagText}>{collection.name}</Text>
+            </View>
+          ) : (
+            <View />
+          )}
+
+          <View style={styles.viewDetailPill}>
+            <Text style={styles.viewDetailPillText}>Detail →</Text>
+          </View>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
+export const ArchiveSelectedDateList = React.memo(function ArchiveSelectedDateList({
   heading,
   subheading,
   selectedDateItems,
@@ -45,11 +175,39 @@ export function ArchiveSelectedDateList({
 }: ArchiveSelectedDateListProps) {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
+  const collectionMap = React.useMemo(
+    () => new Map(collections.map((c) => [c.id, c])),
+    [collections]
+  );
+  const savedIdSet = React.useMemo(
+    () => new Set(selectedDateSavedItems.map((s) => s.id)),
+    [selectedDateSavedItems]
+  );
+  const deadlineIdSet = React.useMemo(
+    () => new Set(selectedDateDeadlineItems.map((d) => d.id)),
+    [selectedDateDeadlineItems]
+  );
+
+  const renderDateItem = React.useCallback(
+    ({ item }: { item: SavedItem }) => (
+      <ArchiveSelectedDateCard
+        item={item}
+        collection={collectionMap.get(item.collectionId)}
+        isSavedOnDate={savedIdSet.has(item.id)}
+        isDeadlineOnDate={deadlineIdSet.has(item.id)}
+        isDark={isDark}
+        theme={theme}
+        onOpenItem={onOpenItem}
+      />
+    ),
+    [collectionMap, savedIdSet, deadlineIdSet, isDark, theme, onOpenItem]
+  );
+
   return (
     <FlatList
       ref={listRef}
       data={selectedDateItems}
-      keyExtractor={(item) => item.id}
+      keyExtractor={keyExtractorById}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.scrollContent}
       initialNumToRender={10}
@@ -121,127 +279,10 @@ export function ArchiveSelectedDateList({
           </Text>
         </View>
       }
-      renderItem={({ item }) => {
-        const collection = collections.find((c) => c.id === item.collectionId);
-        const isSavedOnDate = selectedDateSavedItems.some((s) => s.id === item.id);
-        const isDeadlineOnDate = selectedDateDeadlineItems.some(
-          (d) => d.id === item.id
-        );
-        const status = item.deadline ? getDeadlineStatus(item.deadline) : null;
-
-        return (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              Haptics.selectionAsync();
-              onOpenItem(item.id);
-            }}
-            style={[
-              styles.archiveItemCard,
-              styles.archiveItemSpacing,
-              {
-                backgroundColor: theme.card,
-                borderColor: isDark ? "#4A4640" : "#000000",
-              },
-            ]}
-          >
-            <View style={styles.archiveThumbWrapper}>
-              <LinkThumbnail
-                image={item.image}
-                tags={item.tags}
-                symbolSize="sm"
-                style={[
-                  styles.archiveThumbnail,
-                  { borderColor: isDark ? "#4A4640" : "#000000" },
-                ]}
-              />
-              <View
-                style={[
-                  styles.platformBadgeFloating,
-                  {
-                    backgroundColor: isDark ? "#2A2724" : "#FFFFFF",
-                    borderColor: isDark ? "#4A4640" : "#000000",
-                  },
-                ]}
-              >
-                <PlatformLogo
-                  platform={resolveItemPlatform(item.source, item.url)}
-                  size={14}
-                />
-              </View>
-            </View>
-
-            <View style={styles.archiveCardBody}>
-              <View style={styles.archiveBadgesRow}>
-                {isSavedOnDate && (
-                  <View style={styles.savedTimestampBadge}>
-                    <Bookmark size={10} color="#000000" />
-                    <Text style={styles.savedTimestampText}>
-                      Disimpan {formatClockTime(item.createdAt)}
-                    </Text>
-                  </View>
-                )}
-
-                {isDeadlineOnDate && status && (
-                  <View
-                    style={[
-                      styles.urgencyBadge,
-                      status.urgency === "passed" && styles.urgencyPassed,
-                      status.urgency === "urgent" && styles.urgencyUrgent,
-                      status.urgency === "warning" && styles.urgencyWarning,
-                    ]}
-                  >
-                    <Text style={styles.urgencyText}>
-                      ⏰ {status.badgeLabel}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              <Text
-                style={[styles.itemTitle, { color: theme.text }]}
-                numberOfLines={2}
-              >
-                {item.title}
-              </Text>
-
-              {item.notes ? (
-                <Text
-                  style={[styles.itemNotes, { color: theme.textSecondary }]}
-                  numberOfLines={1}
-                >
-                  {item.notes}
-                </Text>
-              ) : null}
-
-              <View style={styles.itemFooter}>
-                {collection ? (
-                  <View
-                    style={[
-                      styles.collectionTag,
-                      { backgroundColor: collection.color || "#F5F0E8" },
-                    ]}
-                  >
-                    <Folder size={11} color="#000000" />
-                    <Text style={styles.collectionTagText}>
-                      {collection.name}
-                    </Text>
-                  </View>
-                ) : (
-                  <View />
-                )}
-
-                <View style={styles.viewDetailPill}>
-                  <Text style={styles.viewDetailPillText}>Detail →</Text>
-                </View>
-              </View>
-            </View>
-          </TouchableOpacity>
-        );
-      }}
+      renderItem={renderDateItem}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   scrollContent: {

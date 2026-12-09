@@ -9,6 +9,7 @@ type ModuleLoader = {
 interface MockQueryState {
   collectionsRows: Array<Record<string, unknown>>;
   savedItemsRows: Array<Record<string, unknown>>;
+  userSettingsRows: Array<Record<string, unknown>>;
   upsertedByTable: Record<string, Array<Record<string, unknown>>>;
   updatedByTable: Array<{
     table: string;
@@ -18,16 +19,19 @@ interface MockQueryState {
   injectedError: { table: string; error: { code?: string; message: string } } | null;
   activeUserId: string | null;
   configured: boolean;
+  codeExchangeCount: number;
 }
 
 const mockState: MockQueryState = {
   collectionsRows: [],
   savedItemsRows: [],
+  userSettingsRows: [],
   upsertedByTable: {},
   updatedByTable: [],
   injectedError: null,
   activeUserId: "user_123",
   configured: true,
+  codeExchangeCount: 0,
 };
 
 function makeFakeSupabaseClient() {
@@ -44,7 +48,18 @@ function makeFakeSupabaseClient() {
             : null,
         },
       }),
-      signOut: async () => {},
+      exchangeCodeForSession: async () => {
+        mockState.codeExchangeCount += 1;
+        return {
+          data: { user: { id: mockState.activeUserId || "user_pkce", email: "pkce@simpanin.id" } },
+          error: null,
+        };
+      },
+      setSession: async () => ({
+        data: { user: { id: mockState.activeUserId || "user_tok", email: "tok@simpanin.id" } },
+        error: null,
+      }),
+      signOut: async () => ({ error: null }),
     },
     from: (table: string) => ({
       select: () => ({
@@ -57,6 +72,9 @@ function makeFakeSupabaseClient() {
           }
           if (table === "saved_items") {
             return { data: mockState.savedItemsRows, error: null };
+          }
+          if (table === "user_settings") {
+            return { data: mockState.userSettingsRows, error: null };
           }
           return { data: [], error: null };
         },
@@ -138,11 +156,13 @@ after(() => {
 beforeEach(() => {
   mockState.collectionsRows = [];
   mockState.savedItemsRows = [];
+  mockState.userSettingsRows = [];
   mockState.upsertedByTable = {};
   mockState.updatedByTable = [];
   mockState.injectedError = null;
   mockState.activeUserId = "user_123";
   mockState.configured = true;
+  mockState.codeExchangeCount = 0;
 });
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -306,5 +326,48 @@ describe("supabaseSync", () => {
       () => syncModule.syncAllWithSupabase([], [], DEFAULT_SETTINGS),
       /Silakan masuk ke akun Supabase terlebih dahulu/
     );
+  });
+
+  it("pulls newer remote user_settings and enforces PKCE/implicit token protections", async () => {
+    mockState.userSettingsRows = [
+      {
+        dark_mode: true,
+        home_title: ["Judul Cloud", "Sub Cloud"],
+        auto_extract_metadata: false,
+        notifications_enabled: true,
+        updated_at: new Date(9000).toISOString(),
+      },
+    ];
+
+    const pulled = await syncModule.syncAllWithSupabase([], [], {
+      ...DEFAULT_SETTINGS,
+      settingsUpdatedAt: 1000,
+    });
+    assert.equal(pulled.remoteSettings?.darkMode, true);
+    assert.deepEqual(pulled.remoteSettings?.homeTitle, ["Judul Cloud", "Sub Cloud"]);
+    assert.equal(pulled.remoteSettings?.autoExtractMetadata, false);
+    assert.equal(pulled.remoteSettings?.notificationsEnabled, true);
+    assert.equal(mockState.upsertedByTable.user_settings, undefined);
+
+    await assert.rejects(
+      () =>
+        syncModule.completeOAuthSessionFromUrl(
+          "simpanin://auth#access_token=evil&refresh_token=evil"
+        ),
+      /Tautan login tidak valid/
+    );
+
+    const [firstUser, secondUser] = await Promise.all([
+      syncModule.completeOAuthSessionFromUrl("simpanin://auth?code=pkce_once_123"),
+      syncModule.completeOAuthSessionFromUrl("simpanin://auth?code=pkce_once_123"),
+    ]);
+    assert.equal(mockState.codeExchangeCount, 1);
+    assert.equal(firstUser?.id, "user_123");
+    assert.equal(secondUser?.id, "user_123");
+
+    const nonRecovery = await syncModule.applyRecoverySessionFromUrl(
+      "simpanin://auth?code=oauth_only"
+    );
+    assert.equal(nonRecovery, false);
   });
 });

@@ -37,11 +37,21 @@ class MockAnimatedValue {
 }
 
 let CollectionEmptyStateComp: typeof import("../collection/CollectionEmptyState").CollectionEmptyState;
+let CollectionFilterTrayComp: typeof import("../collection/CollectionFilterTray").CollectionFilterTray;
 let CollectionBatchActionBarComp: typeof import("../collection/CollectionBatchActionBar").CollectionBatchActionBar;
 let CollectionSubfoldersSectionComp: typeof import("../collection/CollectionSubfoldersSection").CollectionSubfoldersSection;
 let NeoButtonComp: typeof import("../ui/NeoButton").NeoButton;
+let NeoHeaderComp: typeof import("../ui/NeoHeader").NeoHeader;
+let ManilaFolderCardComp: typeof import("../ui/ManilaFolderCard").ManilaFolderCard;
+let FigmaItemCardComp: typeof import("../ui/FigmaItemCard").FigmaItemCard;
 let NeoToastComp: typeof import("../ui/NeoToast").NeoToast;
 let TagBadgeComp: typeof import("../ui/TagBadge").TagBadge;
+let SettingsSectionComp: typeof import("../settings/SettingsShared").SettingsSection;
+let SettingsRowCardComp: typeof import("../settings/SettingsShared").SettingsRowCard;
+let SignOutConfirmModalComp: typeof import("../settings/SettingsShared").SignOutConfirmModal;
+let SearchEmptyCardComp: typeof import("../search/SearchShared").SearchEmptyCard;
+let SearchSectionHeaderComp: typeof import("../search/SearchShared").SearchSectionHeader;
+let SearchLibraryStatsCardComp: typeof import("../search/SearchShared").SearchLibraryStatsCard;
 let ThemeLightPalette: typeof import("../../constants/theme").THEME_LIGHT;
 let useSimpanInStoreRef: typeof import("../../store/useSimpanInStore").useSimpanInStore;
 let useToastStoreRef: typeof import("../../store/useToastStore").useToastStore;
@@ -85,10 +95,14 @@ before(() => {
       const Text = createHostComponent("span");
       const TouchableOpacity = createHostComponent("button");
       const Pressable = createHostComponent("button");
+      const Image = createHostComponent("img");
+      const Modal = createHostComponent("div");
+      const TouchableWithoutFeedback = createHostComponent("div");
       return {
         Platform: { OS: "web", select: (opts: Record<string, unknown>) => opts.web ?? opts.default },
         StyleSheet: {
           create: <T extends Record<string, unknown>>(obj: T) => obj,
+          absoluteFill: {},
         },
         Animated: {
           Value: MockAnimatedValue,
@@ -96,15 +110,23 @@ before(() => {
           add: (a: unknown, b: unknown) => a ?? b,
           spring: () => ({ start: (cb?: () => void) => cb?.() }),
           timing: () => ({ start: (cb?: () => void) => cb?.() }),
+          sequence: () => ({ start: (cb?: () => void) => cb?.() }),
+          delay: () => ({ start: (cb?: () => void) => cb?.() }),
+          loop: () => ({ start: () => {}, stop: () => {} }),
         },
         Easing: {
           out: (fn: (t: number) => number) => fn,
+          inOut: (fn: (t: number) => number) => fn,
           cubic: (t: number) => t,
+          ease: (t: number) => t,
         },
         View,
         Text,
         TouchableOpacity,
         Pressable,
+        Image,
+        Modal,
+        TouchableWithoutFeedback,
       };
     }
     if (request === "react-native-safe-area-context") {
@@ -185,11 +207,25 @@ before(() => {
   ({ useSimpanInStore: useSimpanInStoreRef } = require("../../store/useSimpanInStore") as typeof import("../../store/useSimpanInStore"));
   ({ useToastStore: useToastStoreRef } = require("../../store/useToastStore") as typeof import("../../store/useToastStore"));
   ({ CollectionEmptyState: CollectionEmptyStateComp } = require("../collection/CollectionEmptyState") as typeof import("../collection/CollectionEmptyState"));
+  ({ CollectionFilterTray: CollectionFilterTrayComp } = require("../collection/CollectionFilterTray") as typeof import("../collection/CollectionFilterTray"));
   ({ CollectionBatchActionBar: CollectionBatchActionBarComp } = require("../collection/CollectionBatchActionBar") as typeof import("../collection/CollectionBatchActionBar"));
   ({ CollectionSubfoldersSection: CollectionSubfoldersSectionComp } = require("../collection/CollectionSubfoldersSection") as typeof import("../collection/CollectionSubfoldersSection"));
   ({ NeoButton: NeoButtonComp } = require("../ui/NeoButton") as typeof import("../ui/NeoButton"));
+  ({ NeoHeader: NeoHeaderComp } = require("../ui/NeoHeader") as typeof import("../ui/NeoHeader"));
+  ({ ManilaFolderCard: ManilaFolderCardComp } = require("../ui/ManilaFolderCard") as typeof import("../ui/ManilaFolderCard"));
+  ({ FigmaItemCard: FigmaItemCardComp } = require("../ui/FigmaItemCard") as typeof import("../ui/FigmaItemCard"));
   ({ NeoToast: NeoToastComp } = require("../ui/NeoToast") as typeof import("../ui/NeoToast"));
   ({ TagBadge: TagBadgeComp } = require("../ui/TagBadge") as typeof import("../ui/TagBadge"));
+  ({
+    SettingsSection: SettingsSectionComp,
+    SettingsRowCard: SettingsRowCardComp,
+    SignOutConfirmModal: SignOutConfirmModalComp,
+  } = require("../settings/SettingsShared") as typeof import("../settings/SettingsShared"));
+  ({
+    SearchEmptyCard: SearchEmptyCardComp,
+    SearchSectionHeader: SearchSectionHeaderComp,
+    SearchLibraryStatsCard: SearchLibraryStatsCardComp,
+  } = require("../search/SearchShared") as typeof import("../search/SearchShared"));
 
   useSimpanInStoreRef.setState((prev) => ({
     ...prev,
@@ -243,6 +279,34 @@ describe("UI Components SSR rendering", () => {
     );
     assert.match(filterMarkup, /Belum ada sematan/);
     assert.match(filterMarkup, /Lihat semua/);
+  });
+
+  it("CollectionFilterTray renders sliding segmented tabs matching Search style without numeric clutter or status dots", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(CollectionFilterTrayComp, {
+        tabs: [
+          { id: "all", label: "Semua", count: 4 },
+          { id: "unreviewed", label: "Baru", count: 1 },
+          { id: "pinned", label: "Disematkan", count: 0 },
+          { id: "deadline", label: "Tenggat", count: 2, hasUrgent: true },
+        ],
+        activeFilter: "all",
+        onSelectFilter: () => {},
+      })
+    );
+
+    assert.match(html, />Semua</);
+    assert.match(html, />Baru</);
+    assert.match(html, />Disematkan</);
+    assert.match(html, />Tenggat</);
+    assert.equal(html.includes("(4)"), false);
+    assert.equal(html.includes("(1)"), false);
+    assert.equal(html.includes("(0)"), false);
+    assert.equal(html.includes("(2)"), false);
+    assert.match(html, /aria-label="Semua, 4 simpanan"/);
+    assert.match(html, /aria-label="Baru, 1 simpanan belum ditinjau"/);
+    assert.match(html, /aria-label="Disematkan, kosong"/);
+    assert.match(html, /aria-label="Tenggat, 2 simpanan"/);
   });
 
   it("CollectionBatchActionBar displays selection count and action buttons cleanly", () => {
@@ -403,5 +467,155 @@ describe("UI Components SSR rendering", () => {
       reactObj.useSyncExternalStore = origUseSyncExternalStore;
       useToastStoreRef.getState().hideToast();
     }
+  });
+
+  it("NeoHeader renders centered title, left-aligned subtitle, and back accessibility label", () => {
+    const centeredHtml = renderToStaticMarkup(
+      React.createElement(NeoHeaderComp, {
+        title: "Pengaturan",
+        onBack: () => {},
+      })
+    );
+    assert.match(centeredHtml, /Pengaturan/);
+    assert.match(centeredHtml, /aria-label="Kembali"/);
+
+    const leftSubHtml = renderToStaticMarkup(
+      React.createElement(NeoHeaderComp, {
+        title: "Arsip Simpanan",
+        subtitle: "Linimasa postingan",
+        alignTitle: "left",
+        onBack: () => {},
+        rightSlot: React.createElement("span", null, "Hari Ini"),
+      })
+    );
+    assert.match(leftSubHtml, /Arsip Simpanan/);
+    assert.match(leftSubHtml, /Linimasa postingan/);
+    assert.match(leftSubHtml, /Hari Ini/);
+  });
+
+  it("memoized ManilaFolderCard and FigmaItemCard render badges, collection tags, and selection state", () => {
+    const folderHtml = renderToStaticMarkup(
+      React.createElement(ManilaFolderCardComp, {
+        collection: {
+          id: "inbox",
+          name: "Utama",
+          color: "#8FC9FF",
+          icon: "archive",
+          isSystem: true,
+          createdAt: 1000,
+        },
+        itemCount: 5,
+        subcollectionCount: 2,
+        freshCount: 3,
+        isMain: true,
+        onPress: () => {},
+      })
+    );
+    assert.match(folderHtml, /Utama/);
+    assert.match(folderHtml, /5 simpanan/);
+    assert.match(folderHtml, /2 subkoleksi/);
+    assert.match(folderHtml, /3 BARU/);
+    assert.match(folderHtml, /UTAMA/);
+
+    const itemHtml = renderToStaticMarkup(
+      React.createElement(FigmaItemCardComp, {
+        item: {
+          id: "it_1",
+          url: "https://instagram.com/reel/abc",
+          title: "Resep Pasta",
+          description: "",
+          source: "Instagram",
+          collectionId: "col_1",
+          isPinned: true,
+          isReviewed: false,
+          tags: ["resep"],
+          notes: "",
+          createdAt: Date.now(),
+        },
+        collection: {
+          id: "col_1",
+          name: "Kuliner",
+          color: "#F7CB54",
+          icon: "food",
+          createdAt: 1000,
+        },
+        showCollection: true,
+        onPress: () => {},
+      })
+    );
+    assert.match(itemHtml, /Resep Pasta/);
+    assert.match(itemHtml, /Instagram/);
+    assert.match(itemHtml, /Kuliner/);
+    assert.match(itemHtml, /BARU/);
+  });
+
+  it("Settings shared components and Search shared components render cleanly", () => {
+    const settingsHtml = renderToStaticMarkup(
+      React.createElement(SettingsSectionComp, {
+        title: "SISTEM & PENYIMPANAN",
+        theme: ThemeLightPalette,
+        children: React.createElement(
+          "div",
+          null,
+          React.createElement(SettingsRowCardComp, {
+            icon: React.createElement("span", null, "C"),
+            iconBg: "#8FC9FF",
+            title: "Sinkronisasi Cloud",
+            subtitle: "Aktif",
+            theme: ThemeLightPalette,
+            showChevron: true,
+            onPress: () => {},
+          }),
+          React.createElement(SignOutConfirmModalComp, {
+            visible: true,
+            pendingCount: 2,
+            onConfirm: () => {},
+            onCancel: () => {},
+          })
+        ),
+      })
+    );
+    assert.match(settingsHtml, /SISTEM &amp; PENYIMPANAN/);
+    assert.match(settingsHtml, /Sinkronisasi Cloud/);
+    assert.match(settingsHtml, /2 perubahan yang belum tersinkron ke cloud/);
+
+    const mockAnim = new MockAnimatedValue(0) as unknown as import("react-native").Animated.Value;
+    const searchHtml = renderToStaticMarkup(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(SearchLibraryStatsCardComp, {
+          statTabs: [
+            {
+              id: "Koleksi",
+              icon: (() => React.createElement("svg")) as unknown as import("lucide-react-native").LucideIcon,
+              count: 4,
+              label: "Koleksi",
+              activeFill: "#8FC9FF",
+            },
+          ],
+          activeTab: "Koleksi",
+          statsGridWidth: 320,
+          indicatorOpacity: mockAnim,
+          indicatorX: mockAnim,
+          onLayoutGrid: () => {},
+          onPressTab: () => {},
+        }),
+        React.createElement(SearchSectionHeaderComp, {
+          icon: React.createElement("svg"),
+          label: "SEMUA KOLEKSI (4)",
+          textColor: "#000000",
+        }),
+        React.createElement(SearchEmptyCardComp, {
+          title: "Hasil tidak ditemukan",
+          subtitle: "Coba kata kunci lain.",
+          isDark: false,
+          theme: ThemeLightPalette,
+        })
+      )
+    );
+    assert.match(searchHtml, /PUSTAKAMU/);
+    assert.match(searchHtml, /SEMUA KOLEKSI \(4\)/);
+    assert.match(searchHtml, /Hasil tidak ditemukan/);
   });
 });

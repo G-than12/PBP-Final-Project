@@ -11,7 +11,7 @@ import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { X, Clipboard as ClipboardIcon } from "lucide-react-native";
-import { Collection } from "../../types/models";
+import { Collection, SavedItem } from "../../types/models";
 import { THEME_LIGHT, THEME_DARK, WEB_INPUT_RESET } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 import {
@@ -63,7 +63,7 @@ interface SaveLinkSheetProps {
     deadline?: number | null;
     reminderTiming?: "h3" | "h1" | "h0" | "custom" | null;
     reminderNotificationId?: string | null;
-  }) => void;
+  }) => SavedItem | void;
   onRequestCreateCollection: () => void;
 }
 
@@ -139,6 +139,8 @@ export function SaveLinkSheet({
   const fetchRequestIdRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suspendedForCollectionCreateRef = useRef(false);
+  const isSavingRef = useRef(false);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const clearPendingFetch = () => {
@@ -259,18 +261,26 @@ export function SaveLinkSheet({
     }
 
     if (visible) {
-      resetAllFields();
+      isSavingRef.current = false;
+      if (suspendedForCollectionCreateRef.current) {
+        suspendedForCollectionCreateRef.current = false;
+        if (defaultCollectionId) {
+          setSelectedColId(defaultCollectionId);
+        }
+      } else {
+        resetAllFields();
 
-      if (defaultCollectionId) {
-        setSelectedColId(defaultCollectionId);
-      } else if (collections[0]?.id) {
-        setSelectedColId(collections[0].id);
-      }
+        if (defaultCollectionId) {
+          setSelectedColId(defaultCollectionId);
+        } else if (collections[0]?.id) {
+          setSelectedColId(collections[0].id);
+        }
 
-      if (initialUrl && initialUrl.trim()) {
-        handleUrlChange(initialUrl.trim(), true);
+        if (initialUrl && initialUrl.trim()) {
+          handleUrlChange(initialUrl.trim(), true);
+        }
       }
-    } else {
+    } else if (!suspendedForCollectionCreateRef.current) {
       closeResetTimerRef.current = setTimeout(() => {
         resetAllFields();
       }, 240);
@@ -347,26 +357,25 @@ export function SaveLinkSheet({
     router.push(`/link/${targetId}`);
   };
 
+  const handleRequestCreateCollection = () => {
+    Haptics.selectionAsync();
+    suspendedForCollectionCreateRef.current = true;
+    onRequestCreateCollection();
+  };
+
   const commitSave = async () => {
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const cleanUrl = normalizeUrl(url);
     const parsed = parseUrlMetadata(cleanUrl);
     const finalTitle = title.trim() || parsed.inferredTitle;
+    const savedDeadline = deadline;
+    const savedTiming = reminderTiming;
+    const shouldScheduleNotif = Boolean(savedDeadline && notificationsEnabled);
 
-    let notificationId: string | null = null;
-    if (deadline && notificationsEnabled) {
-      const reminderTime = calculateReminderTimestamp(deadline, reminderTiming);
-      notificationId = await scheduleDeadlineNotification({
-        itemId: "temp_" + Date.now(),
-        title: finalTitle,
-        deadlineTimestamp: deadline,
-        reminderTimestamp: reminderTime,
-        timing: reminderTiming,
-        enabled: notificationsEnabled,
-      });
-    }
-
-    onSave({
+    suspendedForCollectionCreateRef.current = false;
+    const createdItem = onSave({
       url: cleanUrl,
       title: finalTitle,
       description:
@@ -379,11 +388,33 @@ export function SaveLinkSheet({
       notes: notes.trim(),
       tags,
       image: imageUrl.trim() || undefined,
-      deadline,
-      reminderTiming: deadline ? reminderTiming : null,
-      reminderNotificationId: notificationId,
+      deadline: savedDeadline,
+      reminderTiming: savedDeadline ? savedTiming : null,
+      reminderNotificationId: null,
     });
     onClose();
+
+    if (shouldScheduleNotif && createdItem?.id && savedDeadline) {
+      const reminderTime = calculateReminderTimestamp(savedDeadline, savedTiming);
+      void scheduleDeadlineNotification({
+        itemId: createdItem.id,
+        title: createdItem.title,
+        deadlineTimestamp: savedDeadline,
+        reminderTimestamp: reminderTime,
+        timing: savedTiming,
+        enabled: true,
+      })
+        .then((notifId) => {
+          if (notifId) {
+            useSimpanInStore
+              .getState()
+              .setLocalReminderNotificationIds([
+                { id: createdItem.id, reminderNotificationId: notifId },
+              ]);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSave = async () => {
@@ -555,7 +586,7 @@ export function SaveLinkSheet({
             <Text style={[styles.label, { color: theme.text, marginBottom: 0 }]}>
               Simpan ke
             </Text>
-            <TouchableOpacity onPress={onRequestCreateCollection}>
+            <TouchableOpacity onPress={handleRequestCreateCollection}>
               <Text style={styles.newColText}>+ Koleksi baru</Text>
             </TouchableOpacity>
           </View>

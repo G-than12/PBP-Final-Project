@@ -14,7 +14,6 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
-  ChevronLeft,
   Download,
   Upload,
   FolderTree,
@@ -28,8 +27,14 @@ import { useSimpanInStore } from "../../src/store/useSimpanInStore";
 import { THEME_LIGHT, THEME_DARK, NEO_SHADOW_LG } from "../../src/constants/theme";
 import { NeoCard } from "../../src/components/ui/NeoCard";
 import { NeoButton } from "../../src/components/ui/NeoButton";
+import { NeoHeader } from "../../src/components/ui/NeoHeader";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { useModalTransition } from "../../src/components/ui/useModalTransition";
+import {
+  SettingsSection,
+  formatSettingsTimestamp,
+  settingsSharedStyles,
+} from "../../src/components/settings/SettingsShared";
 import {
   BackupImportMode,
   BackupResult,
@@ -41,19 +46,6 @@ import {
 import { safeBack } from "../../src/utils/navigation";
 import { getErrorMessage } from "../../src/utils/errors";
 import { showNeoToast } from "../../src/store/useToastStore";
-
-function formatBackupTimestamp(iso?: string): string {
-  if (!iso) return "Belum pernah";
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return "Belum pernah";
-  return new Date(ms).toLocaleString("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 export default function BackupScreen() {
   const router = useRouter();
@@ -180,176 +172,139 @@ export default function BackupScreen() {
   return (
     <SafeAreaView
       edges={["top"]}
-      style={[styles.container, { backgroundColor: theme.background }]}
+      style={[settingsSharedStyles.container, { backgroundColor: theme.background }]}
     >
       <ScreenEntrance>
-      {/* Top App Bar */}
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <TouchableOpacity
-          style={[
-            styles.backBtn,
-            { backgroundColor: theme.surface, borderColor: isDark ? "#4A4640" : "#000000" },
-          ]}
-          onPress={() => {
-            Haptics.selectionAsync();
-            safeBack(router, "/settings");
-          }}
-          accessibilityLabel="Kembali"
+        <NeoHeader
+          title="Cadangan & Pemulihan"
+          onBack={() => safeBack(router, "/settings")}
+        />
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={settingsSharedStyles.scrollContent}
         >
-          <ChevronLeft size={22} color={theme.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>
-          Cadangan & Pemulihan
-        </Text>
-        <View style={styles.headerRightSpace} />
-      </View>
+          <SettingsSection title="EKSPOR CADANGAN" theme={theme}>
+            <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+              <View style={styles.cardHeaderRow}>
+                <View style={[styles.actionIconBox, { backgroundColor: "#F7CB54" }]}>
+                  <Download size={22} color="#000000" />
+                </View>
+                <View style={styles.cardHeaderText}>
+                  <Text style={[styles.cardTitle, { color: theme.text }]}>
+                    Simpan Cadangan
+                  </Text>
+                  <Text style={[styles.cardSubtitle, { color: theme.textMuted }]}>
+                    Simpan semua koleksi, link, dan catatan ke dalam satu file.
+                  </Text>
+                </View>
+              </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Section Ekspor */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            EKSPOR CADANGAN
-          </Text>
+              <View style={styles.badgeRow}>
+                <View style={[styles.badgeItem, { backgroundColor: theme.cardSecondary }]}>
+                  <FolderTree size={14} color={isDark ? "#F7CB54" : "#000000"} />
+                  <Text style={[styles.badgeText, { color: theme.text }]}>
+                    {collections.length} Koleksi
+                  </Text>
+                </View>
+                <View style={[styles.badgeItem, { backgroundColor: theme.cardSecondary }]}>
+                  <Bookmark size={14} color={isDark ? "#F7CB54" : "#000000"} />
+                  <Text style={[styles.badgeText, { color: theme.text }]}>
+                    {items.length} Tautan
+                  </Text>
+                </View>
+              </View>
 
-          <NeoCard color={theme.card} style={styles.cardBox}>
-            <View style={styles.cardHeaderRow}>
               <View
-                style={[styles.actionIconBox, { backgroundColor: "#F7CB54" }]}
+                style={[
+                  styles.lastBackupRow,
+                  { backgroundColor: theme.cardSecondary, borderColor: theme.border },
+                ]}
               >
-                <Download size={22} color="#000000" />
-              </View>
-              <View style={styles.cardHeaderText}>
-                <Text style={[styles.cardTitle, { color: theme.text }]}>
-                  Simpan Cadangan
+                <Clock size={14} color={theme.textMuted} />
+                <Text style={[styles.lastBackupLabel, { color: theme.textMuted }]}>
+                  Terakhir dicadangkan:
                 </Text>
-                <Text style={[styles.cardSubtitle, { color: theme.textMuted }]}>
-                  Simpan semua koleksi, link, dan catatan ke dalam satu file.
+                <Text style={[styles.lastBackupValue, { color: theme.text }]}>
+                  {formatSettingsTimestamp(lastBackupDate, { includeYear: true })}
                 </Text>
               </View>
-            </View>
 
-            {/* Quick summary badges */}
-            <View style={styles.badgeRow}>
-              <View style={[styles.badgeItem, { backgroundColor: theme.cardSecondary }]}>
-                <FolderTree size={14} color={isDark ? "#F7CB54" : "#000000"} />
-                <Text style={[styles.badgeText, { color: theme.text }]}>
-                  {collections.length} Koleksi
-                </Text>
+              <View style={styles.btnWrapper}>
+                <NeoButton
+                  variant="yellow"
+                  onPress={handleExport}
+                  disabled={isExporting}
+                  icon={
+                    isExporting ? (
+                      <ActivityIndicator size="small" color="#000000" />
+                    ) : (
+                      <Download size={18} color="#000000" />
+                    )
+                  }
+                >
+                  {isExporting ? "Menyiapkan File..." : "Ekspor ke File JSON"}
+                </NeoButton>
               </View>
-              <View style={[styles.badgeItem, { backgroundColor: theme.cardSecondary }]}>
-                <Bookmark size={14} color={isDark ? "#F7CB54" : "#000000"} />
-                <Text style={[styles.badgeText, { color: theme.text }]}>
-                  {items.length} Tautan
-                </Text>
-              </View>
-            </View>
+            </NeoCard>
+          </SettingsSection>
 
-            <View
-              style={[
-                styles.lastBackupRow,
-                { backgroundColor: theme.cardSecondary, borderColor: theme.border },
-              ]}
-            >
-              <Clock size={14} color={theme.textMuted} />
-              <Text style={[styles.lastBackupLabel, { color: theme.textMuted }]}>
-                Terakhir dicadangkan:
+          <SettingsSection title="PULIHKAN DATA" theme={theme}>
+            <NeoCard color={theme.card} style={settingsSharedStyles.cardBox}>
+              <View style={styles.cardHeaderRow}>
+                <View style={[styles.actionIconBox, { backgroundColor: "#8FC9FF" }]}>
+                  <Upload size={22} color="#000000" />
+                </View>
+                <View style={styles.cardHeaderText}>
+                  <Text style={[styles.cardTitle, { color: theme.text }]}>
+                    Pulihkan dari File
+                  </Text>
+                  <Text style={[styles.cardSubtitle, { color: theme.textMuted }]}>
+                    Pilih file .json cadangan SimpanIn dari HP kamu.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={[styles.infoBanner, { backgroundColor: "#E9F5FE" }]}>
+                <ShieldCheck size={18} color="#0284C7" />
+                <Text style={styles.infoBannerText}>
+                  Data baru akan otomatis digabungkan tanpa menghapus link yang sudah ada.
+                </Text>
+              </View>
+
+              <View style={styles.btnWrapper}>
+                <NeoButton
+                  variant="secondary"
+                  onPress={handleImport}
+                  disabled={isImporting}
+                  icon={
+                    isImporting ? (
+                      <ActivityIndicator size="small" color="#000000" />
+                    ) : (
+                      <Upload size={18} color="#000000" />
+                    )
+                  }
+                >
+                  {isImporting ? "Membaca File..." : "Pilih File Cadangan"}
+                </NeoButton>
+              </View>
+            </NeoCard>
+          </SettingsSection>
+
+          <SettingsSection title="STRUKTUR DATA CADANGAN" theme={theme}>
+            <NeoCard color={theme.cardSecondary} style={styles.codeCard}>
+              <Text style={[styles.codeText, { color: theme.text }]}>
+                {`{\n  "app": "SimpanIn",\n  "version": "2.0.0",\n  "collections": [ ... ],\n  "items": [ ... ],\n  "exportedAt": "2026-11-10T..."\n}`}
               </Text>
-              <Text style={[styles.lastBackupValue, { color: theme.text }]}>
-                {formatBackupTimestamp(lastBackupDate)}
-              </Text>
-            </View>
+            </NeoCard>
+          </SettingsSection>
 
-            <View style={styles.btnWrapper}>
-              <NeoButton
-                variant="yellow"
-                onPress={handleExport}
-                disabled={isExporting}
-                icon={
-                  isExporting ? (
-                    <ActivityIndicator size="small" color="#000000" />
-                  ) : (
-                    <Download size={18} color="#000000" />
-                  )
-                }
-              >
-                {isExporting ? "Menyiapkan File..." : "Ekspor ke File JSON"}
-              </NeoButton>
-            </View>
-          </NeoCard>
-        </View>
-
-        {/* Section Impor */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            PULIHKAN DATA
+          <Text style={[settingsSharedStyles.footerNote, { color: theme.textMuted }]}>
+            File cadangan berbentuk .json terbuka sehingga kamu bisa membukanya kapan saja tanpa terkunci layanan tertentu.
           </Text>
-
-          <NeoCard color={theme.card} style={styles.cardBox}>
-            <View style={styles.cardHeaderRow}>
-              <View
-                style={[styles.actionIconBox, { backgroundColor: "#8FC9FF" }]}
-              >
-                <Upload size={22} color="#000000" />
-              </View>
-              <View style={styles.cardHeaderText}>
-                <Text style={[styles.cardTitle, { color: theme.text }]}>
-                  Pulihkan dari File
-                </Text>
-                <Text style={[styles.cardSubtitle, { color: theme.textMuted }]}>
-                  Pilih file .json cadangan SimpanIn dari HP kamu.
-                </Text>
-              </View>
-            </View>
-
-            <View style={[styles.infoBanner, { backgroundColor: "#E9F5FE" }]}>
-              <ShieldCheck size={18} color="#0284C7" />
-              <Text style={styles.infoBannerText}>
-                Data baru akan otomatis digabungkan tanpa menghapus link yang sudah ada.
-              </Text>
-            </View>
-
-            <View style={styles.btnWrapper}>
-              <NeoButton
-                variant="secondary"
-                onPress={handleImport}
-                disabled={isImporting}
-                icon={
-                  isImporting ? (
-                    <ActivityIndicator size="small" color="#000000" />
-                  ) : (
-                    <Upload size={18} color="#000000" />
-                  )
-                }
-              >
-                {isImporting ? "Membaca File..." : "Pilih File Cadangan"}
-              </NeoButton>
-            </View>
-          </NeoCard>
-        </View>
-
-        {/* Schema Information */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeading, { color: theme.textMuted }]}>
-            STRUKTUR DATA CADANGAN
-          </Text>
-
-          <NeoCard color={theme.cardSecondary} style={styles.codeCard}>
-            <Text style={[styles.codeText, { color: theme.text }]}>
-              {`{\n  "app": "SimpanIn",\n  "version": "2.0.0",\n  "collections": [ ... ],\n  "items": [ ... ],\n  "exportedAt": "2026-11-10T..."\n}`}
-            </Text>
-          </NeoCard>
-        </View>
-
-        <Text style={[styles.footerNote, { color: theme.textMuted }]}>
-          File cadangan berbentuk .json terbuka sehingga kamu bisa membukanya kapan saja tanpa terkunci layanan tertentu.
-        </Text>
-      </ScrollView>
+        </ScrollView>
       </ScreenEntrance>
 
-      {/* Restore Mode Modal (Merge vs Replace) */}
       {restoreModal.isRendered && cachedPendingRef.current ? (
         <Modal
           visible={restoreModal.isRendered}
@@ -390,8 +345,9 @@ export default function BackupScreen() {
                 Ditemukan {cachedPendingRef.current.collections.length} koleksi dan{" "}
                 {cachedPendingRef.current.items.length} tautan
                 {cachedPendingRef.current.exportedAt
-                  ? ` (ekspor ${formatBackupTimestamp(
-                      cachedPendingRef.current.exportedAt
+                  ? ` (ekspor ${formatSettingsTimestamp(
+                      cachedPendingRef.current.exportedAt,
+                      { includeYear: true }
                     )})`
                   : ""}
                 .
@@ -457,55 +413,6 @@ export default function BackupScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    height: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
-    borderWidth: 2,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000000",
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 2,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "900",
-    letterSpacing: -0.3,
-  },
-  headerRightSpace: {
-    width: 42,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  section: {
-    marginBottom: 22,
-  },
-  sectionHeading: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.6,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-  cardBox: {
-    padding: 16,
-  },
   cardHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -579,14 +486,6 @@ const styles = StyleSheet.create({
     fontFamily: "monospace",
     fontSize: 12,
     lineHeight: 18,
-  },
-  footerNote: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: "500",
-    textAlign: "center",
-    paddingHorizontal: 12,
-    marginTop: 4,
   },
   lastBackupRow: {
     flexDirection: "row",
