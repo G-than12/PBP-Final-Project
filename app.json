@@ -13,9 +13,11 @@
     },
     "android": {
       "package": "com.simpanin.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#FBF8F3",
-        "foregroundImage": "./assets/android-icon-foreground.png"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "intentFilters": [
         {
@@ -70,6 +72,34 @@
         }
       ],
       "expo-web-browser"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "apiRoutes": true,
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ShareExtension",
+                  "bundleIdentifier": "com.simpanin.app.share-extension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.simpanin.app"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "db0d581c-034b-4834-96df-243addc4c77e"
+      }
+    }
   }
 }
