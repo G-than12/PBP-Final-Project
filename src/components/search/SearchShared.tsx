@@ -102,7 +102,9 @@ export const SearchLibraryStatsCard = React.memo(
                     <Text
                       style={styles.statLabel}
                       numberOfLines={1}
-                      maxFontSizeMultiplier={1.2}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {tab.label}
                     </Text>
@@ -250,7 +252,7 @@ const styles = StyleSheet.create({
     flexGrow: 0,
     flexShrink: 0,
     position: "relative",
-    paddingHorizontal: 3,
+    paddingHorizontal: 1.5,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 2,
@@ -261,7 +263,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 6,
-    paddingHorizontal: 2,
+    paddingHorizontal: 1,
     borderRadius: 8,
     borderWidth: 2,
     borderColor: "transparent",
@@ -300,8 +302,8 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   statLabel: {
-    fontSize: 10.5,
-    lineHeight: 15,
+    fontSize: 9.5,
+    lineHeight: 14,
     fontWeight: "800",
     color: "#000000",
     textAlign: "center",

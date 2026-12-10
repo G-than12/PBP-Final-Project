@@ -530,6 +530,8 @@ export function DeadlinePickerSheet({
 
 const styles = StyleSheet.create({
   scrollView: {
+    flexGrow: 0,
+    flexShrink: 1,
     maxHeight: 520,
   },
   scrollContent: {

@@ -114,7 +114,12 @@ export const NeoHeader = React.memo(function NeoHeader({
       centerSlot
     ) : title !== undefined ? (
       resolvedAlign === "left" ? (
-        <View style={styles.leftTitleCol}>
+        <View
+          style={[
+            styles.leftTitleCol,
+            gap !== undefined && styles.leftTitleColNoMargin,
+          ]}
+        >
           <Text
             style={[styles.leftTitle, { color: theme.text }, titleStyle]}
             numberOfLines={1}
@@ -125,6 +130,8 @@ export const NeoHeader = React.memo(function NeoHeader({
             <Text
               style={[styles.subtitle, { color: theme.textMuted }, subtitleStyle]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
             >
               {subtitle}
             </Text>
@@ -193,7 +200,11 @@ const styles = StyleSheet.create({
   },
   leftTitleCol: {
     flex: 1,
+    minWidth: 0,
     marginHorizontal: 8,
+  },
+  leftTitleColNoMargin: {
+    marginHorizontal: 0,
   },
   leftTitle: {
     fontSize: 17,

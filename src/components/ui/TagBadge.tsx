@@ -9,7 +9,7 @@ import {
   GestureResponderEvent,
 } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
-import { X } from "lucide-react-native";
+import { Check, X } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 
 export const TAG_PALETTE = [
@@ -51,6 +51,7 @@ export interface TagBadgeProps {
   style?: StyleProp<ViewStyle>;
   prefix?: string;
   isActive?: boolean;
+  isSelected?: boolean;
 }
 
 export const TagBadge = React.memo(function TagBadge({
@@ -62,6 +63,7 @@ export const TagBadge = React.memo(function TagBadge({
   style,
   prefix = "#",
   isActive = false,
+  isSelected = false,
 }: TagBadgeProps) {
   const cleanName = name.replace(/^#+/, "");
   const badgeColor = color || getTagColor(name);
@@ -144,6 +146,13 @@ export const TagBadge = React.memo(function TagBadge({
               <Text style={styles.countText}>{count}</Text>
             </View>
           )}
+
+          {/* Selected checkmark badge for tag picker */}
+          {isSelected && (
+            <View style={styles.selectedBadge}>
+              <Check size={10} color="#000000" strokeWidth={3.2} />
+            </View>
+          )}
         </View>
       </View>
     </View>
@@ -156,6 +165,7 @@ export const TagBadge = React.memo(function TagBadge({
         activeOpacity={0.85}
         accessibilityRole="button"
         accessibilityLabel={`Tag ${cleanName}${count !== undefined ? `, ${count} item` : ""}`}
+        accessibilityState={isSelected || isActive ? { selected: true } : undefined}
       >
         {badgeContent}
       </TouchableOpacity>
@@ -247,5 +257,16 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "900",
     color: "#000000",
+  },
+  selectedBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#F7CB54",
+    borderWidth: 1.5,
+    borderColor: "#000000",
+    justifyContent: "center",
+    alignItems: "center",
+    marginLeft: 6,
   },
 });

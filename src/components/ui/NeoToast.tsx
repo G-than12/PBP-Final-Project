@@ -104,7 +104,7 @@ export function NeoToast() {
   // On Home / Collection screens, align cleanly beside the bottom-right '+' FAB
   // (FAB: right 20, width 58, bottom: max(insets.bottom, 16) + 8) so they never overlap.
   const bottomOffset = hasBatchBar
-    ? Math.max(insets.bottom, 14) + 114
+    ? Math.max(insets.bottom + 14, 24) + 106
     : dockedBesideFab
     ? Math.max(insets.bottom, 16) + 8
     : Math.max(insets.bottom, 14) + 12;

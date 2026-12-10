@@ -53,7 +53,8 @@ export function MoveCollectionSheet({
 
 const styles = StyleSheet.create({
   scroll: {
-    flex: 1,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   scrollContent: {
     paddingBottom: 24,

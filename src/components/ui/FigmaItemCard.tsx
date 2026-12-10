@@ -124,12 +124,9 @@ export const FigmaItemCard = React.memo(function FigmaItemCard({
 
   if (layout === "horizontal") {
     return (
-      <Animated.View
-        ref={cardRef}
-        collapsable={false}
-        style={[styles.horizontalWrap, { transform: [{ scale: scaleAnim }] }]}
-      >
-        <Pressable
+      <View ref={cardRef} collapsable={false} style={styles.horizontalWrap}>
+        <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+          <Pressable
           key={isDark ? "dark" : "light"}
           onPress={handlePress}
           onPressIn={handlePressIn}
@@ -240,18 +237,16 @@ export const FigmaItemCard = React.memo(function FigmaItemCard({
           </View>
             </View>
           )}
-        </Pressable>
-      </Animated.View>
+          </Pressable>
+        </Animated.View>
+      </View>
     );
   }
 
   return (
-    <Animated.View
-      ref={cardRef}
-      collapsable={false}
-      style={{ transform: [{ scale: scaleAnim }] }}
-    >
-      <Pressable
+    <View ref={cardRef} collapsable={false}>
+      <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+        <Pressable
         key={isDark ? "dark" : "light"}
         onPress={handlePress}
         onPressIn={handlePressIn}
@@ -362,7 +357,8 @@ export const FigmaItemCard = React.memo(function FigmaItemCard({
           </View>
         )}
       </Pressable>
-    </Animated.View>
+      </Animated.View>
+    </View>
   );
 });
 

@@ -12,6 +12,71 @@ import * as Haptics from "expo-haptics";
 import { NEO_SHADOW_SM, THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
 
+const OUTER_LAYOUT_KEYS = new Set<keyof ViewStyle>([
+  "flex",
+  "flexGrow",
+  "flexShrink",
+  "flexBasis",
+  "width",
+  "minWidth",
+  "maxWidth",
+  "margin",
+  "marginTop",
+  "marginBottom",
+  "marginLeft",
+  "marginRight",
+  "marginHorizontal",
+  "marginVertical",
+  "marginStart",
+  "marginEnd",
+  "alignSelf",
+  "position",
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "zIndex",
+]);
+
+function flattenViewStyle(
+  input: StyleProp<ViewStyle>,
+  target: Record<string, unknown>
+): void {
+  if (!input || typeof input === "boolean") return;
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      flattenViewStyle(item as StyleProp<ViewStyle>, target);
+    }
+    return;
+  }
+  if (typeof input === "object") {
+    Object.assign(target, input);
+  }
+}
+
+function splitButtonStyle(style: StyleProp<ViewStyle>): {
+  outerStyle: ViewStyle;
+  innerStyle: ViewStyle;
+} {
+  const flat: Record<string, unknown> = {};
+  flattenViewStyle(style, flat);
+  const outerStyle: Record<string, unknown> = {};
+  const innerStyle: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(flat)) {
+    if (OUTER_LAYOUT_KEYS.has(key as keyof ViewStyle)) {
+      outerStyle[key] = value;
+    } else {
+      innerStyle[key] = value;
+    }
+  }
+
+  return {
+    outerStyle: outerStyle as ViewStyle,
+    innerStyle: innerStyle as ViewStyle,
+  };
+}
+
 interface NeoButtonProps {
   children: React.ReactNode;
   onPress?: () => void;
@@ -100,8 +165,10 @@ export function NeoButton({
     }
   };
 
+  const { outerStyle, innerStyle } = splitButtonStyle(style);
+
   return (
-    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+    <Animated.View style={[outerStyle, { transform: [{ scale: scaleAnim }] }]}>
       <Pressable
         disabled={disabled}
         onPress={handlePress}
@@ -115,7 +182,7 @@ export function NeoButton({
             borderColor: isDark ? (variant === "ghost" ? "transparent" : "#4A4640") : (variant === "ghost" ? "transparent" : "#000000"),
           },
           variant !== "ghost" && !disabled && (isPressed ? styles.pressedOffset : NEO_SHADOW_SM),
-          style,
+          innerStyle,
         ]}
       >
         {icon}
@@ -164,6 +231,8 @@ const styles = StyleSheet.create({
   },
   text: {
     fontWeight: "800",
+    textAlign: "center",
+    flexShrink: 1,
   },
   text_sm: {
     fontSize: 12,

@@ -5,8 +5,7 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Dimensions,
-  Platform,
+  useWindowDimensions,
   Animated,
 } from "react-native";
 import * as Haptics from "expo-haptics";
@@ -14,8 +13,6 @@ import { Edit3, Share2, Trash2 } from "lucide-react-native";
 import { Collection } from "../../types/models";
 import { ManilaFolderCard, FolderLayoutRect } from "./ManilaFolderCard";
 import { useModalTransition } from "./useModalTransition";
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export interface FolderActionTarget {
   collection: Collection;
@@ -45,6 +42,7 @@ export function FolderQuickActionModal({
   onDelete,
   onOpen,
 }: FolderQuickActionModalProps) {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { isRendered, progress } = useModalTransition(visible && !!target, {
     enterType: "spring",
     tension: 95,
@@ -64,27 +62,34 @@ export function FolderQuickActionModal({
   const isFallback = !rect.width || !rect.height || rect.width <= 0;
 
   const cardWidth = isFallback ? 166 : rect.width;
-  const cardHeight = isFallback ? 164 : rect.height;
+  const cardHeight = isFallback ? 96 : rect.height;
 
-  // Boundary-safe positioning
+  // Keep elevated card locked closely to its original window coordinates
   const cardTop = isFallback
-    ? (SCREEN_HEIGHT - cardHeight) / 2
-    : Math.min(Math.max(36, rect.y), SCREEN_HEIGHT - cardHeight - 30);
+    ? (screenHeight - cardHeight) / 2
+    : Math.min(Math.max(48, rect.y), screenHeight - cardHeight - 28);
   const cardLeft = isFallback
-    ? (SCREEN_WIDTH - cardWidth) / 2
-    : Math.min(Math.max(14, rect.x), SCREEN_WIDTH - cardWidth - 14);
+    ? (screenWidth - cardWidth) / 2
+    : Math.min(Math.max(14, rect.x), screenWidth - cardWidth - 14);
 
-  const isLeftColumn = cardLeft < 60;
+  const isLeftColumn = cardLeft + cardWidth / 2 < screenWidth / 2;
+  const clusterTop = Math.max(10, cardTop - 22);
 
-  // Exact arc cluster coordinates relative to card
-  const editLeft = isLeftColumn ? Math.max(8, cardLeft - 8) : cardLeft - 26;
-  const editTop = cardTop + 20;
+  // Compact bubble cluster hugging the top shoulder of the card
+  const editLeft = isLeftColumn
+    ? Math.max(10, cardLeft)
+    : Math.min(screenWidth - 54, cardLeft + cardWidth - 44);
+  const editTop = clusterTop;
 
-  const shareLeft = isLeftColumn ? cardLeft + 28 : cardLeft + 12;
-  const shareTop = cardTop - 18;
+  const shareLeft = isLeftColumn
+    ? cardLeft + 50
+    : cardLeft + cardWidth - 94;
+  const shareTop = clusterTop - 4;
 
-  const trashLeft = isLeftColumn ? cardLeft + 70 : cardLeft + 54;
-  const trashTop = cardTop - 24;
+  const trashLeft = isLeftColumn
+    ? cardLeft + 100
+    : cardLeft + cardWidth - 144;
+  const trashTop = clusterTop;
 
   const isSystem = activeTarget.collection.isSystem || activeTarget.collection.id === "inbox";
 
@@ -105,7 +110,6 @@ export function FolderQuickActionModal({
       transparent
       visible={isRendered}
       animationType="none"
-      statusBarTranslucent
       onRequestClose={onClose}
     >
       <Animated.View

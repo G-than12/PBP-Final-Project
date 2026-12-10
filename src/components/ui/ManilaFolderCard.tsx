@@ -85,12 +85,9 @@ export const ManilaFolderCard = React.memo(function ManilaFolderCard({
   const borderColor = isDark ? "#4A4640" : "#000000";
 
   return (
-    <Animated.View
-      ref={cardRef}
-      collapsable={false}
-      style={{ transform: [{ scale: scaleAnim }] }}
-    >
-      <Pressable
+    <View ref={cardRef} collapsable={false}>
+      <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+        <Pressable
         key={isDark ? "dark" : "light"}
         onPress={handlePress}
         onPressIn={handlePressIn}
@@ -120,19 +117,21 @@ export const ManilaFolderCard = React.memo(function ManilaFolderCard({
               ]}
             />
 
-            {/* Unreviewed "BARU" sticker badge */}
-            {freshCount > 0 && (
-              <View style={styles.freshBadge}>
-                <Text style={styles.freshBadgeText}>
-                  {freshCount > 1 ? `${freshCount} BARU` : "BARU"}
-                </Text>
-              </View>
-            )}
-
-            {/* Main Collection "UTAMA" badge */}
-            {isMain && (
-              <View style={styles.mainBadge}>
-                <Text style={styles.mainBadgeText}>UTAMA</Text>
+            {/* Top-right sticker badges: "UTAMA" and unreviewed "BARU" */}
+            {(isMain || freshCount > 0) && (
+              <View style={styles.topBadgeGroup}>
+                {isMain && (
+                  <View style={styles.mainBadge}>
+                    <Text style={styles.mainBadgeText}>UTAMA</Text>
+                  </View>
+                )}
+                {freshCount > 0 && (
+                  <View style={styles.freshBadge}>
+                    <Text style={styles.freshBadgeText}>
+                      {freshCount > 1 ? `${freshCount} BARU` : "BARU"}
+                    </Text>
+                  </View>
+                )}
               </View>
             )}
 
@@ -171,7 +170,8 @@ export const ManilaFolderCard = React.memo(function ManilaFolderCard({
           </View>
         )}
       </Pressable>
-    </Animated.View>
+      </Animated.View>
+    </View>
   );
 });
 
@@ -221,17 +221,22 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  freshBadge: {
+  topBadgeGroup: {
     position: "absolute",
     top: -8,
     right: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    zIndex: 3,
+  },
+  freshBadge: {
     backgroundColor: "#F7CB54",
     borderWidth: 1.5,
     borderColor: "#000000",
     paddingHorizontal: 5,
     paddingVertical: 1.5,
     borderRadius: 4,
-    zIndex: 3,
   },
   freshBadgeText: {
     fontSize: 7.5,
@@ -240,19 +245,18 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   mainBadge: {
-    position: "absolute",
-    bottom: 6,
-    right: 8,
     backgroundColor: "#111111",
+    borderWidth: 1.5,
+    borderColor: "#000000",
     paddingHorizontal: 5,
     paddingVertical: 1.5,
-    borderRadius: 3,
+    borderRadius: 4,
   },
   mainBadgeText: {
-    fontSize: 6.5,
+    fontSize: 7.5,
     fontWeight: "900",
     color: "#FFFFFF",
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   textContainer: {
     flex: 1,

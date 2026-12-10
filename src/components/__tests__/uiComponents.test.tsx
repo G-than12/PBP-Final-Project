@@ -79,6 +79,8 @@ function createHostComponent(tagName: string) {
       if (flat.top !== undefined) domProps["data-top"] = String(flat.top);
       if (flat.bottom !== undefined) domProps["data-bottom"] = String(flat.bottom);
       if (flat.right !== undefined) domProps["data-right"] = String(flat.right);
+      if (flat.flex !== undefined) domProps["data-flex"] = String(flat.flex);
+      if (flat.width !== undefined) domProps["data-width"] = String(flat.width);
     }
     return React.createElement(tagName, domProps, resolvedChildren);
   };
@@ -399,7 +401,7 @@ describe("UI Components SSR rendering", () => {
     assert.match(html, /Dessert/);
   });
 
-  it("NeoButton and TagBadge render labels, disabled state, and remove button cleanly", () => {
+  it("NeoButton and TagBadge render labels, disabled state, layout forwarding, and remove button cleanly", () => {
     const btnHtml = renderToStaticMarkup(
       React.createElement(NeoButtonComp, {
         variant: "yellow",
@@ -410,6 +412,18 @@ describe("UI Components SSR rendering", () => {
     assert.match(btnHtml, /Simpan Tautan/);
     assert.match(btnHtml, /disabled=""/);
 
+    const flexBtnHtml = renderToStaticMarkup(
+      React.createElement(NeoButtonComp, {
+        variant: "danger",
+        style: [{ flex: 1 }, { width: "100%" }],
+        children: "Hapus",
+      })
+    );
+    assert.match(flexBtnHtml, /<div[^>]*data-flex="1"[^>]*data-width="100%"[^>]*><button/);
+    assert.doesNotMatch(flexBtnHtml, /<button[^>]*data-flex="1"/);
+    assert.doesNotMatch(flexBtnHtml, /<button[^>]*data-width="100%"/);
+    assert.match(flexBtnHtml, /Hapus/);
+
     const tagHtml = renderToStaticMarkup(
       React.createElement(TagBadgeComp, {
         name: "resep",
@@ -419,6 +433,16 @@ describe("UI Components SSR rendering", () => {
     );
     assert.match(tagHtml, /#resep/);
     assert.match(tagHtml, /aria-label="Hapus tag resep"/);
+
+    const selectedTagHtml = renderToStaticMarkup(
+      React.createElement(TagBadgeComp, {
+        name: "myskill",
+        isSelected: true,
+        onPress: () => {},
+      })
+    );
+    assert.match(selectedTagHtml, /#myskill/);
+    assert.match(selectedTagHtml, /data-icon="Check"/);
   });
 
   it("NeoToast docks beside FAB when active and lifts above batch bar without covering top header", () => {
@@ -458,7 +482,7 @@ describe("UI Components SSR rendering", () => {
         .getState()
         .registerBottomDock("batchBar");
       const batchHtml = renderToStaticMarkup(React.createElement(NeoToastComp));
-      assert.match(batchHtml, /data-bottom="130"/);
+      assert.match(batchHtml, /data-bottom="136"/);
       assert.match(batchHtml, /data-right="16"/);
 
       unregisterBatch();

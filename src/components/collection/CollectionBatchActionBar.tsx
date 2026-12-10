@@ -51,7 +51,7 @@ export function CollectionBatchActionBar({
       style={[
         styles.multiSelectBarWrap,
         {
-          paddingBottom: Math.max(bottomInset, 14),
+          paddingBottom: Math.max(bottomInset + 14, 24),
           opacity: progress,
           transform: [
             {

@@ -104,7 +104,8 @@ export function ShareGuideModal({ visible, onClose }: ShareGuideModalProps) {
 
 const styles = StyleSheet.create({
   scroll: {
-    flex: 1,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   scrollContent: {
     paddingBottom: 20,

@@ -5,8 +5,7 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Dimensions,
-  Platform,
+  useWindowDimensions,
   Animated,
 } from "react-native";
 import * as Haptics from "expo-haptics";
@@ -14,8 +13,6 @@ import { ExternalLink, Pin, Share2, Trash2 } from "lucide-react-native";
 import { SavedItem } from "../../types/models";
 import { FigmaItemCard, ItemLayoutRect } from "./FigmaItemCard";
 import { useModalTransition } from "./useModalTransition";
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export interface ItemActionTarget {
   item: SavedItem;
@@ -44,6 +41,7 @@ export function ItemQuickActionModal({
   onDelete,
   onOpenDetail,
 }: ItemQuickActionModalProps) {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { isRendered, progress } = useModalTransition(visible && !!target, {
     enterType: "spring",
     tension: 95,
@@ -65,36 +63,61 @@ export function ItemQuickActionModal({
   const cardWidth = isFallback ? 166 : rect.width;
   const cardHeight = isFallback ? 190 : rect.height;
 
-  // Boundary-safe positioning
+  // Keep elevated card locked tightly onto its measured window coordinates
   const cardTop = isFallback
-    ? (SCREEN_HEIGHT - cardHeight) / 2
-    : Math.min(Math.max(36, rect.y), SCREEN_HEIGHT - cardHeight - 30);
+    ? (screenHeight - cardHeight) / 2
+    : Math.min(Math.max(48, rect.y), screenHeight - cardHeight - 28);
   const cardLeft = isFallback
-    ? (SCREEN_WIDTH - cardWidth) / 2
-    : Math.min(Math.max(14, rect.x), SCREEN_WIDTH - cardWidth - 14);
+    ? (screenWidth - cardWidth) / 2
+    : Math.min(Math.max(14, rect.x), screenWidth - cardWidth - 14);
 
-  const isLeftColumn = cardLeft < 100;
+  const isHorizontalCard =
+    activeTarget.layout === "horizontal" || cardWidth > screenWidth * 0.6;
+  const isLeftColumn = cardLeft + cardWidth / 2 < screenWidth / 2;
 
-  // Exact coordinates cascading around the card's shoulder
-  const openLinkLeft = isLeftColumn
-    ? cardLeft + 22
-    : cardLeft + cardWidth - 66;
-  const openLinkTop = cardTop - 26;
+  const topClusterY = Math.max(10, cardTop - 22);
+  let openLinkLeft: number;
+  let openLinkTop: number;
+  let pinLeft: number;
+  let pinTop: number;
+  let shareLeft: number;
+  let shareTop: number;
+  let trashLeft: number;
+  let trashTop: number;
 
-  const pinLeft = isLeftColumn
-    ? cardLeft + 66
-    : cardLeft + cardWidth - 110;
-  const pinTop = cardTop - 18;
+  if (isHorizontalCard) {
+    // Neat right-aligned bubble row along the top shoulder so card content stays readable
+    const anchorRight = Math.min(screenWidth - 14, cardLeft + cardWidth) - 46;
+    trashLeft = anchorRight;
+    trashTop = topClusterY;
+    shareLeft = anchorRight - 50;
+    shareTop = topClusterY;
+    pinLeft = anchorRight - 100;
+    pinTop = topClusterY;
+    openLinkLeft = anchorRight - 150;
+    openLinkTop = topClusterY;
+  } else {
+    // Tight corner cluster hugging the top edge of grid cards
+    openLinkLeft = isLeftColumn
+      ? Math.max(10, cardLeft)
+      : Math.min(screenWidth - 54, cardLeft + cardWidth - 44);
+    openLinkTop = topClusterY;
 
-  const shareLeft = isLeftColumn
-    ? cardLeft + 98
-    : cardLeft - 32;
-  const shareTop = cardTop + 24;
+    pinLeft = isLeftColumn
+      ? cardLeft + 48
+      : cardLeft + cardWidth - 92;
+    pinTop = topClusterY - 4;
 
-  const trashLeft = isLeftColumn
-    ? cardLeft + 90
-    : cardLeft - 24;
-  const trashTop = cardTop + 72;
+    shareLeft = isLeftColumn
+      ? cardLeft + 96
+      : cardLeft + cardWidth - 140;
+    shareTop = topClusterY;
+
+    trashLeft = isLeftColumn
+      ? cardLeft + 144
+      : Math.max(10, cardLeft + cardWidth - 188);
+    trashTop = topClusterY + 6;
+  }
 
   const bubbleAnimStyle = {
     opacity: progress,
@@ -113,7 +136,6 @@ export function ItemQuickActionModal({
       transparent
       visible={isRendered}
       animationType="none"
-      statusBarTranslucent
       onRequestClose={onClose}
     >
       <Animated.View
