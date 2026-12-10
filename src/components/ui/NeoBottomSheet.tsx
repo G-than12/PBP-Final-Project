@@ -6,17 +6,19 @@ import {
   TouchableOpacity,
   TouchableWithoutFeedback,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
   Animated,
   PanResponder,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { X } from "lucide-react-native";
 import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
+import { dismissKeyboardSafe } from "../../utils/keyboard";
 import { useModalTransition } from "./useModalTransition";
+import { useSmoothKeyboard } from "./useSmoothKeyboard";
 
 interface NeoBottomSheetProps {
   visible: boolean;
@@ -34,6 +36,11 @@ export function NeoBottomSheet({
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const maxSheetHeight =
+    Platform.OS === "web"
+      ? undefined
+      : Math.max(320, Math.round(windowHeight * 0.88));
   const { isRendered, progress } = useModalTransition(visible, {
     enterType: "spring",
     tension: 76,
@@ -47,10 +54,24 @@ export function NeoBottomSheet({
   visibleRef.current = visible;
   onCloseRef.current = onClose;
 
+  const { fallbackPaddingAnim, resizeGlideYAnim, onContainerLayout } =
+    useSmoothKeyboard({
+      enabled: isRendered,
+      isClosing: isRendered && !visible,
+      insideModal: true,
+    });
+
+  const handleRequestClose = () => {
+    dismissKeyboardSafe();
+    onCloseRef.current();
+  };
+
   useEffect(() => {
     if (visible) {
       dragY.stopAnimation();
       dragY.setValue(0);
+    } else {
+      dismissKeyboardSafe();
     }
   }, [visible, dragY]);
 
@@ -68,7 +89,7 @@ export function NeoBottomSheet({
       onPanResponderRelease: (_, gesture) => {
         if (gesture.dy > 85 || gesture.vy > 0.6) {
           Haptics.selectionAsync();
-          onCloseRef.current();
+          handleRequestClose();
           return;
         }
         Animated.spring(dragY, {
@@ -109,10 +130,11 @@ export function NeoBottomSheet({
       visible={isRendered}
       transparent
       animationType="none"
-      onRequestClose={onClose}
+      onRequestClose={handleRequestClose}
     >
       <Animated.View
         pointerEvents={visible ? "auto" : "none"}
+        onLayout={onContainerLayout}
         style={[
           styles.overlay,
           {
@@ -122,20 +144,24 @@ export function NeoBottomSheet({
       >
         {/* Backdrop overlay */}
         <TouchableWithoutFeedback
-          onPress={onClose}
+          onPress={handleRequestClose}
           accessibilityRole="button"
           accessibilityLabel={`Tutup ${title}`}
         >
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.keyboardWrap}
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            styles.keyboardWrap,
+            { paddingBottom: fallbackPaddingAnim },
+          ]}
         >
           <Animated.View
             style={[
               styles.sheetContainer,
+              maxSheetHeight ? { maxHeight: maxSheetHeight } : null,
               {
                 backgroundColor: theme.surface,
                 borderColor: isDark ? "#4A4640" : "#000000",
@@ -147,11 +173,14 @@ export function NeoBottomSheet({
                 transform: [
                   {
                     translateY: Animated.add(
-                      progress.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [240, 0],
-                      }),
-                      dragY
+                      Animated.add(
+                        progress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [320, 0],
+                        }),
+                        dragY
+                      ),
+                      resizeGlideYAnim
                     ),
                   },
                   {
@@ -181,7 +210,7 @@ export function NeoBottomSheet({
                   {title}
                 </Text>
                 <TouchableOpacity
-                  onPress={onClose}
+                  onPress={handleRequestClose}
                   style={[
                     styles.closeBtn,
                     {
@@ -200,7 +229,7 @@ export function NeoBottomSheet({
 
             <View style={styles.content}>{children}</View>
           </Animated.View>
-        </KeyboardAvoidingView>
+        </Animated.View>
       </Animated.View>
     </Modal>
   );
@@ -216,11 +245,14 @@ const styles = StyleSheet.create({
   keyboardWrap: {
     width: "100%",
     maxWidth: Platform.OS === "web" ? 540 : undefined,
+    flex: Platform.OS === "web" ? undefined : 1,
+    justifyContent: "flex-end",
     alignItems: "center",
   },
   sheetContainer: {
     width: "100%",
     maxWidth: Platform.OS === "web" ? 540 : undefined,
+    flexShrink: 1,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 2.5,
@@ -228,8 +260,7 @@ const styles = StyleSheet.create({
     borderRightWidth: 2.5,
     paddingHorizontal: 20,
     paddingTop: 12,
-    maxHeight: Platform.OS === "web" ? "88vh" : "92%",
-    minHeight: 180,
+    ...(Platform.OS === "web" ? { maxHeight: "88vh" as unknown as number } : {}),
   },
   grabBar: {
     width: 44,
@@ -259,8 +290,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   content: {
-    flex: 1,
-    minHeight: 0,
+    flexShrink: 1,
     width: "100%",
   },
 });

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -7,9 +7,12 @@ import {
   ScrollView,
   StyleSheet,
   Dimensions,
+  Animated,
+  Platform,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useLocalSearchParams, useRouter, useIsFocused } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { openExternalLink, shareLinkItem } from "../../src/utils/linkActions";
 import { ChevronLeft, Pin, Edit3, Plus } from "lucide-react-native";
@@ -18,6 +21,7 @@ import { SavedItem } from "../../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../../src/constants/theme";
 import { NeoButton } from "../../src/components/ui/NeoButton";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
+import { useSmoothKeyboard } from "../../src/components/ui/useSmoothKeyboard";
 import { NeoConfirmModal } from "../../src/components/ui/NeoConfirmModal";
 import { LinkThumbnail } from "../../src/components/ui/LinkThumbnail";
 import { PlatformLogo } from "../../src/components/ui/PlatformLogo";
@@ -46,6 +50,11 @@ import {
   cancelDeadlineNotification,
 } from "../../src/utils/notificationManager";
 import { safeBack } from "../../src/utils/navigation";
+import {
+  dismissKeyboardSafe,
+  isKeyboardCurrentlyVisible,
+  runAfterKeyboardDismiss,
+} from "../../src/utils/keyboard";
 import { showNeoToast } from "../../src/store/useToastStore";
 import { useDebouncedNoteEditor } from "../../src/hooks/useDebouncedNoteEditor";
 import {
@@ -59,6 +68,37 @@ export default function LinkDetailScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
+  const isFocused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const scrollViewRef = React.useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const titleInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const descInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const isNotesFocusedRef = useRef(false);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearKeyboardTimers = () => {
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearKeyboardTimers, []);
+
+  const { fallbackPaddingAnim, onContainerLayout } = useSmoothKeyboard({
+    enabled: true,
+    edgeToEdgeBottomInset: insets.bottom,
+    onKeyboardShowSettled: () => {
+      if (isNotesFocusedRef.current) {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }
+    },
+  });
 
   const isDark = useSimpanInStore((state) => state.settings.darkMode);
   const notificationsEnabled = useSimpanInStore(
@@ -255,13 +295,27 @@ export default function LinkDetailScreen() {
 
   const handleDelete = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    dismissKeyboardSafe();
     cancelPendingNote();
     performDeleteLinkWithUndo(currentItem);
     safeBack(router, "/home");
   };
 
+  const handleCancelTitleEdit = () => {
+    Haptics.selectionAsync();
+    clearKeyboardTimers();
+    dismissTimerRef.current = runAfterKeyboardDismiss(
+      () => {
+        dismissTimerRef.current = null;
+        setIsEditingTitle(false);
+      },
+      { inputRef: titleInputRef }
+    );
+  };
+
   const handleSaveTitle = () => {
     Haptics.selectionAsync();
+    clearKeyboardTimers();
     const trimmed = editedTitle.trim();
     if (trimmed && trimmed !== currentItem.title) {
       updateLink(currentItem.id, { title: trimmed });
@@ -271,11 +325,30 @@ export default function LinkDetailScreen() {
         durationMs: 2200,
       });
     }
-    setIsEditingTitle(false);
+    dismissTimerRef.current = runAfterKeyboardDismiss(
+      () => {
+        dismissTimerRef.current = null;
+        setIsEditingTitle(false);
+      },
+      { inputRef: titleInputRef }
+    );
+  };
+
+  const handleCancelDescEdit = () => {
+    Haptics.selectionAsync();
+    clearKeyboardTimers();
+    dismissTimerRef.current = runAfterKeyboardDismiss(
+      () => {
+        dismissTimerRef.current = null;
+        setIsEditingDesc(false);
+      },
+      { inputRef: descInputRef }
+    );
   };
 
   const handleSaveDesc = () => {
     Haptics.selectionAsync();
+    clearKeyboardTimers();
     const trimmed = editedDesc.trim();
     if (trimmed !== currentItem.description) {
       updateLink(currentItem.id, { description: trimmed });
@@ -285,7 +358,13 @@ export default function LinkDetailScreen() {
         durationMs: 2200,
       });
     }
-    setIsEditingDesc(false);
+    dismissTimerRef.current = runAfterKeyboardDismiss(
+      () => {
+        dismissTimerRef.current = null;
+        setIsEditingDesc(false);
+      },
+      { inputRef: descInputRef }
+    );
   };
 
   const handleReloadMetadata = async () => {
@@ -337,10 +416,18 @@ export default function LinkDetailScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: isDark ? theme.background : "#111111" }]}>
+      <StatusBar style={isFocused ? "light" : isDark ? "light" : "dark"} />
       <ScreenEntrance triggerKey={currentItem.id}>
+      <Animated.View
+        onLayout={onContainerLayout}
+        style={[styles.container, { paddingBottom: fallbackPaddingAnim }]}
+      >
       <ScrollView
+        ref={scrollViewRef}
         key={isDark ? "dark" : "light"}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         contentContainerStyle={[
           styles.scrollContent,
           { backgroundColor: isDark ? theme.surface : "#FFFFFF" },
@@ -367,6 +454,7 @@ export default function LinkDetailScreen() {
             ]}
             onPress={() => {
               Haptics.selectionAsync();
+              dismissKeyboardSafe();
               flushPendingNote();
               safeBack(router, "/home");
             }}
@@ -416,6 +504,7 @@ export default function LinkDetailScreen() {
             {
               backgroundColor: isDark ? theme.surface : "#FFFFFF",
               borderColor: isDark ? "#4A4640" : "#000000",
+              paddingBottom: Math.max(insets.bottom, 16) + 28,
             },
           ]}
         >
@@ -432,6 +521,7 @@ export default function LinkDetailScreen() {
             {isEditingTitle ? (
               <View style={styles.titleEditBox}>
                 <TextInput
+                  ref={titleInputRef}
                   style={[
                     styles.titleInput,
                     {
@@ -442,7 +532,6 @@ export default function LinkDetailScreen() {
                   ]}
                   value={editedTitle}
                   onChangeText={setEditedTitle}
-                  autoFocus
                   multiline
                   onSubmitEditing={handleSaveTitle}
                 />
@@ -455,7 +544,7 @@ export default function LinkDetailScreen() {
                         borderColor: isDark ? "#4A4640" : "#000000",
                       },
                     ]}
-                    onPress={() => setIsEditingTitle(false)}
+                    onPress={handleCancelTitleEdit}
                   >
                     <Text style={[styles.cancelEditBtnText, { color: theme.text }]}>Batal</Text>
                   </TouchableOpacity>
@@ -480,8 +569,13 @@ export default function LinkDetailScreen() {
                   ]}
                   onPress={() => {
                     Haptics.selectionAsync();
+                    clearKeyboardTimers();
                     setEditedTitle(currentItem.title);
                     setIsEditingTitle(true);
+                    focusTimerRef.current = setTimeout(() => {
+                      focusTimerRef.current = null;
+                      titleInputRef.current?.focus();
+                    }, 50);
                   }}
                   accessibilityLabel="Edit Judul"
                 >
@@ -548,8 +642,13 @@ export default function LinkDetailScreen() {
                 <TouchableOpacity
                   onPress={() => {
                     Haptics.selectionAsync();
+                    clearKeyboardTimers();
                     setEditedDesc(formattedDescription || currentItem.description || "");
                     setIsEditingDesc(true);
+                    focusTimerRef.current = setTimeout(() => {
+                      focusTimerRef.current = null;
+                      descInputRef.current?.focus();
+                    }, 50);
                   }}
                   style={styles.sectionEditIconBtn}
                 >
@@ -561,6 +660,7 @@ export default function LinkDetailScreen() {
             {isEditingDesc ? (
               <View style={styles.descEditCol}>
                 <TextInput
+                  ref={descInputRef}
                   style={[
                     styles.descTextInput,
                     {
@@ -584,7 +684,7 @@ export default function LinkDetailScreen() {
                         borderColor: isDark ? "#4A4640" : "#000000",
                       },
                     ]}
-                    onPress={() => setIsEditingDesc(false)}
+                    onPress={handleCancelDescEdit}
                   >
                     <Text style={[styles.cancelEditBtnText, { color: theme.text }]}>Batal</Text>
                   </TouchableOpacity>
@@ -639,6 +739,7 @@ export default function LinkDetailScreen() {
                 ]}
                 onPress={() => {
                   Haptics.selectionAsync();
+                  dismissKeyboardSafe();
                   setShowTagSheet(true);
                 }}
                 activeOpacity={0.8}
@@ -669,11 +770,23 @@ export default function LinkDetailScreen() {
               placeholderTextColor={theme.textMuted}
               value={noteText}
               onChangeText={handleChangeNote}
-              onBlur={flushPendingNote}
+              onFocus={() => {
+                isNotesFocusedRef.current = true;
+                if (isKeyboardCurrentlyVisible()) {
+                  setTimeout(() => {
+                    scrollViewRef.current?.scrollToEnd({ animated: true });
+                  }, 120);
+                }
+              }}
+              onBlur={() => {
+                isNotesFocusedRef.current = false;
+                flushPendingNote();
+              }}
             />
           </View>
         </View>
       </ScrollView>
+      </Animated.View>
       </ScreenEntrance>
 
       {/* Move Collection Sheet */}

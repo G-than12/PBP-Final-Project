@@ -22,6 +22,7 @@ import { useSimpanInStore } from "../../store/useSimpanInStore";
 import { NeoBottomSheet } from "../ui/NeoBottomSheet";
 import { NeoButton } from "../ui/NeoButton";
 import { AppIcon } from "../ui/AppIcon";
+import { dismissKeyboardSafe } from "../../utils/keyboard";
 import {
   getValidParentCollections,
   getDescendantCollectionIds,
@@ -58,6 +59,7 @@ export function CollectionFormSheet({
   const [selectedIcon, setSelectedIcon] = useState<string>(FOLDER_ICONS[0]);
   const [selectedParentId, setSelectedParentId] = useState<string | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
+  const nameInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   // Responsively calculate item size so 8 items fit per row cleanly with 8px gaps and 8px horizontal padding
   const itemSize =
@@ -98,6 +100,21 @@ export function CollectionFormSheet({
     }
   }, [visible, editingCollection?.id, defaultParentId]);
 
+  useEffect(() => {
+    if (!visible || editingCollection) return;
+    // Wait until the bottom sheet entrance spring finishes before summoning IME
+    // so keyboard rise does not collide with the sheet slide animation.
+    const focusTimer = setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, Platform.OS === "web" ? 60 : 260);
+    return () => clearTimeout(focusTimer);
+  }, [visible, editingCollection]);
+
+  const handleClose = () => {
+    dismissKeyboardSafe(nameInputRef);
+    onClose();
+  };
+
   const handleSave = () => {
     if (!name.trim()) return;
 
@@ -108,6 +125,7 @@ export function CollectionFormSheet({
       }
     }
 
+    dismissKeyboardSafe(nameInputRef);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     onSave({
       name: name.trim(),
@@ -133,13 +151,14 @@ export function CollectionFormSheet({
       key={isDark ? "dark" : "light"}
       visible={visible}
       title={lastTitleRef.current}
-      onClose={onClose}
+      onClose={handleClose}
     >
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
         {/* Name Input */}
         <View style={styles.inputGroup}>
@@ -147,6 +166,7 @@ export function CollectionFormSheet({
             {defaultParentId ? "Nama Subkoleksi" : "Nama Koleksi"}
           </Text>
           <TextInput
+            ref={nameInputRef}
             style={[
               styles.input,
               {
@@ -159,7 +179,8 @@ export function CollectionFormSheet({
             placeholderTextColor={theme.textSecondary}
             value={name}
             onChangeText={setName}
-            autoFocus={visible && !editingCollection}
+            returnKeyType="done"
+            onSubmitEditing={() => dismissKeyboardSafe(nameInputRef)}
           />
         </View>
 
@@ -339,10 +360,11 @@ export function CollectionFormSheet({
 
 const styles = StyleSheet.create({
   scrollView: {
-    flex: 1,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   scrollContent: {
-    paddingBottom: 64,
+    paddingBottom: 24,
   },
   inputGroup: {
     marginBottom: 16,
@@ -436,6 +458,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   stickyBottomBar: {
+    flexShrink: 0,
     paddingTop: 12,
     paddingBottom: 4,
     borderTopWidth: 1,

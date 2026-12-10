@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
@@ -31,6 +32,7 @@ import {
 } from "../../utils/deadlineNumberDetector";
 import { scheduleDeadlineNotification } from "../../utils/notificationManager";
 import { NeoBottomSheet } from "../ui/NeoBottomSheet";
+import { dismissKeyboardSafe } from "../../utils/keyboard";
 import { NeoButton } from "../ui/NeoButton";
 import { PlatformLogo } from "../ui/PlatformLogo";
 import { CollectionDirectoryPicker } from "./CollectionDirectoryPicker";
@@ -351,6 +353,7 @@ export function SaveLinkSheet({
   const handleOpenDuplicateItem = () => {
     if (!duplicateItem) return;
     Haptics.selectionAsync();
+    dismissKeyboardSafe();
     const targetId = duplicateItem.id;
     resetAllFields();
     onClose();
@@ -359,6 +362,7 @@ export function SaveLinkSheet({
 
   const handleRequestCreateCollection = () => {
     Haptics.selectionAsync();
+    dismissKeyboardSafe();
     suspendedForCollectionCreateRef.current = true;
     onRequestCreateCollection();
   };
@@ -366,6 +370,7 @@ export function SaveLinkSheet({
   const commitSave = async () => {
     if (isSavingRef.current) return;
     isSavingRef.current = true;
+    dismissKeyboardSafe();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const cleanUrl = normalizeUrl(url);
     const parsed = parseUrlMetadata(cleanUrl);
@@ -453,6 +458,7 @@ export function SaveLinkSheet({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
         {/* 1. URL Input */}
         <View style={styles.sectionBlock}>
@@ -682,7 +688,8 @@ export function SaveLinkSheet({
 
 const styles = StyleSheet.create({
   scrollView: {
-    flex: 1,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   scrollContent: {
     paddingBottom: 8,

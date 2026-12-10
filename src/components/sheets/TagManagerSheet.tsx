@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -6,13 +6,17 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  Animated,
+  Easing,
+  Platform,
 } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Plus, X, Check } from "lucide-react-native";
-import { THEME_LIGHT, THEME_DARK } from "../../constants/theme";
+import { Plus } from "lucide-react-native";
+import { THEME_LIGHT, THEME_DARK, WEB_INPUT_RESET } from "../../constants/theme";
 import { useSimpanInStore } from "../../store/useSimpanInStore";
+import { dismissKeyboardSafe, runAfterKeyboardDismiss } from "../../utils/keyboard";
 import { NeoBottomSheet } from "../ui/NeoBottomSheet";
-import { TagBadge, getTagColor } from "../ui/TagBadge";
+import { TagBadge } from "../ui/TagBadge";
 
 interface TagManagerSheetProps {
   visible: boolean;
@@ -36,13 +40,34 @@ export function TagManagerSheet({
 
   const [stage, setStage] = useState<"list" | "create">("list");
   const [newTagInput, setNewTagInput] = useState("");
+  const tagInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const stageAnim = useRef(new Animated.Value(1)).current;
+  const stageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const useNative = Platform.OS !== "web";
+
+  const clearTimers = () => {
+    if (stageTimerRef.current) {
+      clearTimeout(stageTimerRef.current);
+      stageTimerRef.current = null;
+    }
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (visible) {
+      clearTimers();
       setStage("list");
       setNewTagInput("");
+      stageAnim.setValue(1);
+    } else {
+      clearTimers();
     }
-  }, [visible]);
+    return clearTimers;
+  }, [visible, stageAnim]);
 
   // Reusable tags across all items in the store
   const reusableTags = useMemo(() => {
@@ -56,9 +81,65 @@ export function TagManagerSheet({
     return Array.from(all);
   }, [items]);
 
+  const handleEnterCreateStage = () => {
+    Haptics.selectionAsync();
+    clearTimers();
+    stageAnim.stopAnimation();
+    Animated.timing(stageAnim, {
+      toValue: 0,
+      duration: 100,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: useNative,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      setStage("create");
+      Animated.timing(stageAnim, {
+        toValue: 1,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: useNative,
+      }).start();
+      focusTimerRef.current = setTimeout(() => {
+        focusTimerRef.current = null;
+        tagInputRef.current?.focus();
+      }, 110);
+    });
+  };
+
+  const handleCancelCreate = () => {
+    Haptics.selectionAsync();
+    clearTimers();
+    stageAnim.stopAnimation();
+    Animated.timing(stageAnim, {
+      toValue: 0,
+      duration: 120,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: useNative,
+    }).start();
+
+    // Blur and let the IME begin sliding down while the TextInput is still mounted,
+    // preventing Android's abrupt detach flicker before returning to the tag list.
+    stageTimerRef.current = runAfterKeyboardDismiss(
+      () => {
+        stageTimerRef.current = null;
+        setNewTagInput("");
+        setStage("list");
+        Animated.timing(stageAnim, {
+          toValue: 1,
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: useNative,
+        }).start();
+      },
+      { delayMs: 145, inputRef: tagInputRef }
+    );
+  };
+
   const handleCreateSubmit = () => {
     const clean = newTagInput.trim().toLowerCase().replace(/^#+/, "");
     if (clean) {
+      clearTimers();
+      dismissKeyboardSafe(tagInputRef);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onAddTag(clean);
       onClose();
@@ -78,6 +159,8 @@ export function TagManagerSheet({
   };
 
   const handleClose = () => {
+    clearTimers();
+    dismissKeyboardSafe(tagInputRef);
     onClose();
   };
 
@@ -89,18 +172,28 @@ export function TagManagerSheet({
       title={stage === "create" ? "Buat tag baru" : "Tambah tag"}
       onClose={handleClose}
     >
-      {stage === "list" ? (
-        // Stage 1: "Tambah tag" (SimpanIn.pdf Page 35)
-        <View style={styles.container}>
-          {/* Option: + Buat tag baru */}
-          <TouchableOpacity
-            style={styles.createOptionRow}
-            onPress={() => {
-              Haptics.selectionAsync();
-              setStage("create");
-            }}
-            activeOpacity={0.7}
-          >
+      <Animated.View
+        style={{
+          opacity: stageAnim,
+          transform: [
+            {
+              translateY: stageAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [8, 0],
+              }),
+            },
+          ],
+        }}
+      >
+        {stage === "list" ? (
+          // Stage 1: "Tambah tag" (SimpanIn.pdf Page 35)
+          <View style={styles.container}>
+            {/* Option: + Buat tag baru */}
+            <TouchableOpacity
+              style={styles.createOptionRow}
+              onPress={handleEnterCreateStage}
+              activeOpacity={0.7}
+            >
             <View
               style={[
                 styles.plusIconBox,
@@ -136,58 +229,19 @@ export function TagManagerSheet({
                 style={styles.reusableScroll}
                 contentContainerStyle={styles.reusableGrid}
                 showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
               >
                 {reusableTags.map((tag) => {
-                  const tagColor = getTagColor(tag);
                   const isAttached = tags.some(
                     (t) => t.toLowerCase().replace(/^#+/, "") === tag.toLowerCase()
                   );
                   return (
-                    <TouchableOpacity
+                    <TagBadge
                       key={tag}
-                      style={[
-                        styles.reusableTagItem,
-                        {
-                          backgroundColor: isAttached
-                            ? tagColor
-                            : isDark
-                            ? theme.cardSecondary
-                            : "#FFFFFF",
-                          borderColor: isAttached
-                            ? "#000000"
-                            : isDark
-                            ? "#4A4640"
-                            : "#000000",
-                        },
-                      ]}
+                      name={tag}
+                      isSelected={isAttached}
                       onPress={() => handleToggleReusableTag(tag)}
-                      activeOpacity={0.8}
-                    >
-                      {!isAttached && (
-                        <View
-                          style={[
-                            styles.tagColorDot,
-                            { backgroundColor: tagColor },
-                          ]}
-                        />
-                      )}
-                      <Text
-                        style={[
-                          styles.reusableTagText,
-                          {
-                            color: isAttached ? "#000000" : theme.text,
-                            fontWeight: isAttached ? "800" : "600",
-                          },
-                        ]}
-                      >
-                        #{tag}
-                      </Text>
-                      {isAttached && (
-                        <View style={styles.checkCircle}>
-                          <Check size={11} color="#000000" strokeWidth={3} />
-                        </View>
-                      )}
-                    </TouchableOpacity>
+                    />
                   );
                 })}
               </ScrollView>
@@ -202,6 +256,7 @@ export function TagManagerSheet({
           </Text>
 
           <TextInput
+            ref={tagInputRef}
             style={[
               styles.createInput,
               {
@@ -216,7 +271,6 @@ export function TagManagerSheet({
             onChangeText={setNewTagInput}
             onSubmitEditing={handleCreateSubmit}
             returnKeyType="done"
-            autoFocus
           />
 
           {/* Action Buttons: [ Batal ] and [ Buat tag ] */}
@@ -229,11 +283,7 @@ export function TagManagerSheet({
                   borderColor: isDark ? "#4A4640" : "#000000",
                 },
               ]}
-              onPress={() => {
-                Haptics.selectionAsync();
-                setNewTagInput("");
-                setStage("list");
-              }}
+              onPress={handleCancelCreate}
               activeOpacity={0.8}
             >
               <Text style={[styles.batalBtnText, { color: theme.text }]}>
@@ -273,6 +323,7 @@ export function TagManagerSheet({
           </View>
         </View>
       )}
+      </Animated.View>
     </NeoBottomSheet>
   );
 }
@@ -312,43 +363,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   reusableScroll: {
-    maxHeight: 220,
+    maxHeight: 240,
   },
   reusableGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
     paddingVertical: 4,
-  },
-  reusableTagItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 2,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  tagColorDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: "#000000",
-    marginRight: 6,
-  },
-  reusableTagText: {
-    fontSize: 13,
-  },
-  checkCircle: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "#F7CB54",
-    borderWidth: 1,
-    borderColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-    marginLeft: 6,
   },
   inputLabel: {
     fontSize: 11,
@@ -364,6 +384,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     marginBottom: 20,
+    ...WEB_INPUT_RESET,
   },
   createActionRow: {
     flexDirection: "row",

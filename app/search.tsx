@@ -41,6 +41,7 @@ import {
 } from "../src/components/search/SearchShared";
 import { resolveItemPlatform } from "../src/utils/metadataParser";
 import { safeBack } from "../src/utils/navigation";
+import { dismissKeyboardSafe, runAfterKeyboardDismiss } from "../src/utils/keyboard";
 
 const keyExtractorById = (entity: { id: string }) => entity.id;
 
@@ -124,13 +125,24 @@ export default function SearchScreen() {
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const flatListRef = useRef<FlatList<SavedItem | Collection>>(null);
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const [statsGridWidth, setStatsGridWidth] = useState(0);
 
   const indicatorX = useRef(new Animated.Value(0)).current;
   const indicatorOpacity = useRef(new Animated.Value(0)).current;
   const tabContentAnim = useRef(new Animated.Value(1)).current;
+  const hasMountedTabAnimRef = useRef(false);
   const prevTabRef = useRef<SearchTabType>("Ringkasan");
+  const backTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const useNative = Platform.OS !== "web";
+
+  useEffect(() => {
+    return () => {
+      if (backTimerRef.current) {
+        clearTimeout(backTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (statsGridWidth <= 0) return;
@@ -174,6 +186,18 @@ export default function SearchScreen() {
   }, [activeTab, statsGridWidth, indicatorX, indicatorOpacity, useNative]);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, Platform.OS === "web" ? 50 : 290);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!hasMountedTabAnimRef.current) {
+      hasMountedTabAnimRef.current = true;
+      tabContentAnim.setValue(1);
+      return;
+    }
     tabContentAnim.setValue(0);
     Animated.timing(tabContentAnim, {
       toValue: 1,
@@ -250,6 +274,7 @@ export default function SearchScreen() {
 
   const handleOpenItem = useCallback(
     (item: SavedItem) => {
+      dismissKeyboardSafe(searchInputRef);
       router.push(`/link/${item.id}`);
     },
     [router]
@@ -257,6 +282,7 @@ export default function SearchScreen() {
 
   const handleLongPressItem = useCallback(
     (rect: ItemLayoutRect, item: SavedItem) => {
+      dismissKeyboardSafe(searchInputRef);
       setItemActionTarget({ item, rect });
     },
     []
@@ -264,6 +290,7 @@ export default function SearchScreen() {
 
   const handleOpenCollection = useCallback(
     (col: Collection) => {
+      dismissKeyboardSafe(searchInputRef);
       router.push(`/collection/${col.id}`);
     },
     [router]
@@ -271,6 +298,7 @@ export default function SearchScreen() {
 
   const handleLongPressCollection = useCallback(
     (rect: FolderLayoutRect, col: Collection, itemCount: number) => {
+      dismissKeyboardSafe(searchInputRef);
       setActionTarget({ collection: col, itemCount, rect });
     },
     []
@@ -584,12 +612,12 @@ export default function SearchScreen() {
           >
             <Search size={18} color={theme.textSecondary} />
             <TextInput
+              ref={searchInputRef}
               style={[styles.input, { color: theme.text }]}
               placeholder="Cari koleksi atau link..."
               placeholderTextColor={theme.textSecondary}
               value={query}
               onChangeText={setQuery}
-              autoFocus
             />
             {query.length > 0 && (
               <TouchableOpacity
@@ -608,7 +636,14 @@ export default function SearchScreen() {
             style={styles.cancelBtn}
             onPress={() => {
               Haptics.selectionAsync();
-              safeBack(router, "/home");
+              if (backTimerRef.current) clearTimeout(backTimerRef.current);
+              backTimerRef.current = runAfterKeyboardDismiss(
+                () => {
+                  backTimerRef.current = null;
+                  safeBack(router, "/home");
+                },
+                { delayMs: 110, inputRef: searchInputRef }
+              );
             }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityRole="button"
@@ -641,6 +676,7 @@ export default function SearchScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={5}
@@ -662,6 +698,7 @@ export default function SearchScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={5}
@@ -698,6 +735,7 @@ export default function SearchScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           >
             {activeTab === "Ringkasan" && (
               <View>

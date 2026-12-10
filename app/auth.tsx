@@ -5,7 +5,7 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  KeyboardAvoidingView,
+  Animated,
   Platform,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -19,15 +19,19 @@ import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { safeBack } from "../src/utils/navigation";
 import { getErrorMessage } from "../src/utils/errors";
+import { dismissKeyboardSafe } from "../src/utils/keyboard";
+import { useSmoothKeyboard } from "../src/components/ui/useSmoothKeyboard";
 import { showNeoToast } from "../src/store/useToastStore";
 import {
   getConfiguredSupabaseUrl,
   getSupabaseClient,
+  getSupabaseUnavailableMessage,
   isSupabaseConfigured,
 } from "../src/lib/supabase";
 import {
   applyRecoverySessionFromUrl,
   completeOAuthSessionFromUrl,
+  getAuthRedirectUrl,
   getCurrentSupabaseUser,
   signInWithGoogleSupabase,
   signInWithSupabase,
@@ -102,6 +106,9 @@ export default function AuthScreen() {
   // Login rate limit state (max 3 attempts -> 30s cooldown)
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const { fallbackPaddingAnim, onContainerLayout } = useSmoothKeyboard({
+    enabled: true,
+  });
 
   const [feedback, setFeedback] = useState<AuthFeedback | null>(
     initialRecovery
@@ -116,6 +123,7 @@ export default function AuthScreen() {
     (nextMode: "login" | "register") => {
       if (nextMode === authMode) return;
       Haptics.selectionAsync();
+      dismissKeyboardSafe();
       setAuthMode(nextMode);
       setFeedback(null);
     },
@@ -123,6 +131,7 @@ export default function AuthScreen() {
   );
 
   const finishAuthNavigation = useCallback(() => {
+    dismissKeyboardSafe();
     setPasswordRecoveryPending(false);
     if (fromOnboarding) {
       router.replace("/home");
@@ -206,15 +215,27 @@ export default function AuthScreen() {
   );
 
   useEffect(() => {
-    if (Platform.OS === "web" && typeof window !== "undefined") {
-      const currentHref = window.location.href;
-      const parsed = parseSupabaseAuthRedirectUrl(currentHref);
-      const cleanUrl = `${window.location.pathname}${
-        fromOnboarding ? "?from=onboarding" : ""
-      }`;
+    const handleIncomingAuthUrl = (incomingUrl: string | null | undefined) => {
+      if (!incomingUrl) return;
+      const parsed = parseSupabaseAuthRedirectUrl(incomingUrl);
+      if (
+        !parsed.error &&
+        !parsed.errorDescription &&
+        !parsed.isRecovery &&
+        !parsed.accessToken &&
+        !parsed.code
+      ) {
+        return;
+      }
+
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        const cleanUrl = `${window.location.pathname}${
+          fromOnboarding ? "?from=onboarding" : ""
+        }`;
+        window.history.replaceState(null, "", cleanUrl);
+      }
 
       if (parsed.error || parsed.errorDescription) {
-        window.history.replaceState(null, "", cleanUrl);
         setFeedback({
           type: "error",
           text: translateAuthError({
@@ -222,9 +243,8 @@ export default function AuthScreen() {
           }),
         });
       } else if (parsed.isRecovery) {
-        window.history.replaceState(null, "", cleanUrl);
         setIsLoading(true);
-        applyRecoverySessionFromUrl(currentHref)
+        applyRecoverySessionFromUrl(incomingUrl)
           .then((verified) => {
             if (verified) {
               setPasswordRecoveryPending(true);
@@ -247,9 +267,8 @@ export default function AuthScreen() {
             setIsLoading(false);
           });
       } else if (parsed.accessToken || parsed.code) {
-        window.history.replaceState(null, "", cleanUrl);
         setIsGoogleLoading(true);
-        completeOAuthSessionFromUrl(currentHref)
+        completeOAuthSessionFromUrl(incomingUrl)
           .then((user) => {
             if (user) {
               return finalizeAuthenticatedUser(user, "google");
@@ -264,10 +283,28 @@ export default function AuthScreen() {
             });
           });
       }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      handleIncomingAuthUrl(window.location.href);
+    }
+
+    let urlSub: { remove: () => void } | null = null;
+    if (Platform.OS !== "web") {
+      Linking.getInitialURL()
+        .then((initialUrl) => handleIncomingAuthUrl(initialUrl))
+        .catch(() => {});
+      urlSub = Linking.addEventListener("url", (event) => {
+        handleIncomingAuthUrl(event.url);
+      });
     }
 
     const client = getSupabaseClient();
-    if (!client) return;
+    if (!client) {
+      return () => {
+        urlSub?.remove();
+      };
+    }
     const { data } = client.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") {
         setPasswordRecoveryPending(true);
@@ -298,7 +335,10 @@ export default function AuthScreen() {
         );
       }
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      urlSub?.remove();
+      data.subscription.unsubscribe();
+    };
   }, [finalizeAuthenticatedUser, fromOnboarding]);
 
   useEffect(() => {
@@ -318,11 +358,8 @@ export default function AuthScreen() {
   }, [resendCooldown]);
 
   const getRecoveryRedirectUrl = (): string | undefined => {
-    if (Platform.OS === "web" && typeof window !== "undefined") {
-      return `${window.location.origin}/auth`;
-    }
     try {
-      return Linking.createURL("/auth");
+      return getAuthRedirectUrl();
     } catch {
       return undefined;
     }
@@ -334,7 +371,7 @@ export default function AuthScreen() {
       showFeedback(
         "error",
         "Cloud Belum Siap",
-        "Konfigurasi layanan cloud (.env) belum terbaca. Restart Expo lalu coba lagi."
+        getSupabaseUnavailableMessage()
       );
       return;
     }
@@ -361,7 +398,7 @@ export default function AuthScreen() {
       showFeedback(
         "error",
         "Cloud Belum Siap",
-        "Konfigurasi layanan cloud (.env) belum terbaca. Restart Expo lalu coba lagi."
+        getSupabaseUnavailableMessage()
       );
       return;
     }
@@ -539,7 +576,7 @@ export default function AuthScreen() {
       showFeedback(
         "error",
         "Cloud Belum Siap",
-        "Konfigurasi layanan cloud (.env) belum terbaca. Restart Expo lalu coba lagi."
+        getSupabaseUnavailableMessage()
       );
       return;
     }
@@ -689,6 +726,7 @@ export default function AuthScreen() {
 
   const handleHeaderBack = () => {
     Haptics.selectionAsync();
+    dismissKeyboardSafe();
     if (otpStep) {
       setOtpStep(false);
       setFeedback(null);
@@ -770,14 +808,15 @@ export default function AuthScreen() {
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
+      <Animated.View
+        onLayout={onContainerLayout}
+        style={[styles.flex, { paddingBottom: fallbackPaddingAnim }]}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         >
           {/* Mascot & Brand Header */}
           <View style={styles.heroHeader}>
@@ -888,7 +927,7 @@ export default function AuthScreen() {
             </TouchableOpacity>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </Animated.View>
     </SafeAreaView>
   );
 }

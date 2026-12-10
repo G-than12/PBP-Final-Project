@@ -31,6 +31,7 @@ import { SortOption } from "../src/types/models";
 import { THEME_LIGHT, THEME_DARK } from "../src/constants/theme";
 import { extractFirstUrl, isFetchableUrl } from "../src/utils/metadataParser";
 import { countUrgentDeadlines } from "../src/utils/deadlineNumberDetector";
+import { dismissKeyboardSafe } from "../src/utils/keyboard";
 import { SimpanInMascot } from "../src/components/ui/SimpanInMascot";
 import { ManilaFolderCard, type FolderLayoutRect } from "../src/components/ui/ManilaFolderCard";
 import { NeoHeader, NeoHeaderIconButton } from "../src/components/ui/NeoHeader";
@@ -171,7 +172,7 @@ export default function HomeScreen() {
     sheetTransitionTimerRef.current = setTimeout(() => {
       sheetTransitionTimerRef.current = null;
       fn();
-    }, 200);
+    }, 250);
   }, []);
 
   useEffect(() => {
@@ -203,7 +204,10 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void checkClipboardForUrl();
+      const timer = setTimeout(() => {
+        void checkClipboardForUrl();
+      }, 240);
+      return () => clearTimeout(timer);
     }, [checkClipboardForUrl])
   );
 
@@ -215,6 +219,7 @@ export default function HomeScreen() {
 
   const handleOpenCollection = useCallback(
     (col: Collection) => {
+      dismissKeyboardSafe();
       router.push(`/collection/${col.id}`);
     },
     [router]
@@ -342,7 +347,10 @@ export default function HomeScreen() {
       <NeoHeader
         leftSlot={
           <NeoHeaderIconButton
-            onPress={() => router.push("/settings")}
+            onPress={() => {
+              dismissKeyboardSafe();
+              router.push("/settings");
+            }}
             accessibilityLabel="Pengaturan"
           >
             <Settings size={20} color={theme.text} />
@@ -357,7 +365,10 @@ export default function HomeScreen() {
         rightSlot={
           <View style={styles.headerRightBtns}>
             <NeoHeaderIconButton
-              onPress={() => setShowCollectionSheet(true)}
+              onPress={() => {
+                dismissKeyboardSafe();
+                setShowCollectionSheet(true);
+              }}
               accessibilityLabel="Tambah Koleksi"
             >
               <Folder size={18} color={theme.text} />
@@ -372,7 +383,10 @@ export default function HomeScreen() {
             </NeoHeaderIconButton>
 
             <NeoHeaderIconButton
-              onPress={() => router.push("/search")}
+              onPress={() => {
+                dismissKeyboardSafe();
+                router.push("/search");
+              }}
               accessibilityLabel="Cari simpanan dan koleksi"
             >
               <Search size={19} color={theme.text} />
@@ -389,6 +403,7 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         initialNumToRender={10}
         maxToRenderPerBatch={10}
         windowSize={5}
@@ -544,8 +559,12 @@ export default function HomeScreen() {
       <HomeSpeedDialFab
         isDark={isDark}
         urgentDeadlinesCount={urgentDeadlinesCount}
-        onOpenCalendar={() => router.push("/calendar")}
+        onOpenCalendar={() => {
+          dismissKeyboardSafe();
+          router.push("/calendar");
+        }}
         onOpenSaveLink={() => {
+          dismissKeyboardSafe();
           setSaveInitialUrl("");
           setIsIncomingShare(false);
           setShowSaveSheet(true);

@@ -65,6 +65,7 @@ import { TagManagerSheet } from "../../src/components/sheets/TagManagerSheet";
 import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { useModalTransition } from "../../src/components/ui/useModalTransition";
 import { safeBack } from "../../src/utils/navigation";
+import { dismissKeyboardSafe } from "../../src/utils/keyboard";
 import { showNeoToast } from "../../src/store/useToastStore";
 import {
   notifyLinkSavedToast,
@@ -491,17 +492,24 @@ export default function CollectionScreen() {
 
       {/* Subcollections Section */}
       {!isSubcollection && (
-        <CollectionSubfoldersSection
-          subcollections={subcollections}
-          items={items}
-          isDark={isDark}
-          theme={theme}
-          onPressAddSubcollection={() => setShowSubSheet(true)}
-          onOpenSubcollection={(subId) => router.push(`/collection/${subId}`)}
-          onLongPressSubcollection={(sub, itemCount, rect) =>
-            setActionTarget({ collection: sub, itemCount, rect })
-          }
-        />
+          <CollectionSubfoldersSection
+            subcollections={subcollections}
+            items={items}
+            isDark={isDark}
+            theme={theme}
+            onPressAddSubcollection={() => {
+              dismissKeyboardSafe();
+              setShowSubSheet(true);
+            }}
+            onOpenSubcollection={(subId) => {
+              dismissKeyboardSafe();
+              router.push(`/collection/${subId}`);
+            }}
+            onLongPressSubcollection={(sub, itemCount, rect) => {
+              dismissKeyboardSafe();
+              setActionTarget({ collection: sub, itemCount, rect });
+            }}
+          />
       )}
 
       {/* Sliding Segmented Filter Tray & Items Section Header */}
@@ -650,20 +658,21 @@ export default function CollectionScreen() {
         <NeoHeader
           title={currentCollection.name}
           subtitle={
-            isSubcollection
+            isSubcollection || subcollections.length === 0
               ? `${collectionItems.length} simpanan`
-              : `${collectionItems.length} simpanan · ${subcollections.length} subkoleksi`
+              : `${collectionItems.length} simpanan · ${subcollections.length} sub`
           }
           alignTitle="left"
-          gap={10}
+          gap={8}
           titleStyle={styles.headerTitle}
           subtitleStyle={styles.headerSub}
           onBack={() => {
-            if (!currentCollection.parentId) {
-              router.replace("/home");
-            } else {
-              safeBack(router, `/collection/${currentCollection.parentId}`);
-            }
+            safeBack(
+              router,
+              currentCollection.parentId
+                ? `/collection/${currentCollection.parentId}`
+                : "/home"
+            );
           }}
           rightSlot={
             <>
@@ -697,8 +706,12 @@ export default function CollectionScreen() {
             layoutMode === "grid" ? styles.flatGridRow : undefined
           }
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            selectionMode && { paddingBottom: Math.max(insets.bottom + 14, 24) + 124 },
+          ]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={5}
@@ -1027,7 +1040,7 @@ const styles = StyleSheet.create({
     borderColor: "#000000",
     borderRadius: 6,
     backgroundColor: "#F7CB54",
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     justifyContent: "center",
     alignItems: "center",
     shadowColor: "#000000",
