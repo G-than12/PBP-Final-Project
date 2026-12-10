@@ -10,6 +10,7 @@ import {
   Easing,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { useSimpanInStore } from "../src/store/useSimpanInStore";
@@ -91,7 +92,6 @@ export default function OnboardingScreen() {
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
   const [step, setStep] = useState(0);
-  const prevStepRef = useRef(0);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const slideAnim = useRef(new Animated.Value(1)).current;
   const ambientAnim = useRef(new Animated.Value(0)).current;
@@ -122,11 +122,12 @@ export default function OnboardingScreen() {
   const hasMountedStepRef = useRef(false);
 
   useLayoutEffect(() => {
-    const dir = step >= prevStepRef.current ? 1 : -1;
-    setSlideDir(dir);
-    prevStepRef.current = step;
     if (!hasMountedStepRef.current) {
       hasMountedStepRef.current = true;
+      slideAnim.setValue(1);
+      return;
+    }
+    if (step === 3) {
       slideAnim.setValue(1);
       return;
     }
@@ -157,16 +158,21 @@ export default function OnboardingScreen() {
 
   const nextStep = () => {
     Haptics.selectionAsync();
-    setStep((s) => Math.min(7, s + 1));
+    const target = Math.min(7, stepRef.current + 1);
+    setSlideDir(1);
+    setStep(target);
   };
 
   const prevStep = () => {
     Haptics.selectionAsync();
-    setStep((s) => Math.max(0, s - 1));
+    const target = Math.max(0, stepRef.current - 1);
+    setSlideDir(-1);
+    setStep(target);
   };
 
   const skipToFinal = () => {
     Haptics.selectionAsync();
+    setSlideDir(1);
     setStep(7);
   };
 
@@ -174,6 +180,7 @@ export default function OnboardingScreen() {
     const clamped = Math.max(0, Math.min(7, target));
     if (clamped === stepRef.current) return;
     Haptics.selectionAsync();
+    setSlideDir(clamped >= stepRef.current ? 1 : -1);
     setStep(clamped);
   };
 
@@ -259,6 +266,7 @@ export default function OnboardingScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar style={isDark ? "light" : "dark"} />
       <OnboardingHeader
         step={step}
         showBack={step > 0}
@@ -331,7 +339,7 @@ export default function OnboardingScreen() {
                     const granted = await requestNotificationPermission();
                     if (granted) {
                       setNotificationsEnabled(true);
-                      await sendImmediateTestNotification(3);
+                      await sendImmediateTestNotification(0);
                     }
                   } catch {
                     // ignore

@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, useWindowDimensions } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Check, RotateCcw } from "lucide-react-native";
@@ -7,13 +8,11 @@ import { NEO_SHADOW_LG } from "../../constants/theme";
 import { NeoButton } from "../ui/NeoButton";
 import {
   OnboardingHeader,
-  type OnboardingSlideAnimatedStyle,
 } from "./OnboardingChrome";
 
 interface OnboardingDemoSuccessProps {
   step: number;
   isDark: boolean;
-  animatedSlideStyle: OnboardingSlideAnimatedStyle;
   successAnim: Animated.Value;
   onSkip: () => void;
   onNext: () => void;
@@ -23,14 +22,17 @@ interface OnboardingDemoSuccessProps {
 export function OnboardingDemoSuccess({
   step,
   isDark,
-  animatedSlideStyle,
   successAnim,
   onSkip,
   onNext,
   onReplay,
 }: OnboardingDemoSuccessProps) {
+  const { width: windowWidth } = useWindowDimensions();
+  const buttonWidth = Math.min(260, Math.max(200, windowWidth - 48));
+
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar style="light" />
       <OnboardingHeader
         step={step}
         darkSurface
@@ -46,7 +48,6 @@ export function OnboardingDemoSuccess({
       <Animated.View
         style={[
           styles.demoSuccessContainer,
-          animatedSlideStyle,
           { opacity: successAnim },
         ]}
       >
@@ -78,7 +79,7 @@ export function OnboardingDemoSuccess({
         <NeoButton
           variant="yellow"
           size="lg"
-          style={styles.demoSuccessBtn}
+          style={[styles.demoSuccessBtn, { width: buttonWidth }]}
           onPress={onNext}
         >
           Lanjutkan
@@ -134,8 +135,7 @@ const styles = StyleSheet.create({
   },
   demoSuccessBtn: {
     marginTop: 28,
-    width: "100%",
-    maxWidth: 260,
+    alignSelf: "center",
   },
   replayDemoBtn: {
     marginTop: 16,

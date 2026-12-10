@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, ScrollView, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
   Check,
@@ -32,6 +33,9 @@ export function OnboardingDemoShareSheet({
   hintFloatStyle,
   onPickSimpanIn,
 }: OnboardingDemoShareSheetProps) {
+  const insets = useSafeAreaInsets();
+  const safeBottomPadding = Math.max(insets.bottom, 16) + 20;
+
   return (
     <Animated.View
       style={[
@@ -39,6 +43,7 @@ export function OnboardingDemoShareSheet({
         {
           backgroundColor: isDark ? "#242220" : "#FFFFFF",
           borderColor: isDark ? "#4A4640" : "#000000",
+          paddingBottom: safeBottomPadding,
           opacity: shareSheetAnim,
           transform: [
             {
@@ -155,6 +160,11 @@ export function OnboardingDemoSaveSheet({
   onSelectResep,
   onCompleteSave,
 }: OnboardingDemoSaveSheetProps) {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const safeBottomPadding = Math.max(insets.bottom, 16) + 22;
+  const maxSheetHeight = Math.round(windowHeight * 0.84);
+
   return (
     <Animated.View
       style={[
@@ -163,6 +173,8 @@ export function OnboardingDemoSaveSheet({
         {
           backgroundColor: isDark ? "#242220" : "#FFFFFF",
           borderColor: isDark ? "#4A4640" : "#000000",
+          paddingBottom: safeBottomPadding,
+          maxHeight: maxSheetHeight,
           opacity: saveSheetAnim,
           transform: [
             {
@@ -176,6 +188,11 @@ export function OnboardingDemoSaveSheet({
       ]}
     >
       <View style={styles.sheetHandleBar} />
+      <ScrollView
+        style={styles.saveDemoScroll}
+        contentContainerStyle={styles.saveDemoScrollContent}
+        showsVerticalScrollIndicator={false}
+      >
       <Text style={[styles.fakeSheetTitle, { color: theme.text }]}>
         Simpan ke SimpanIn
       </Text>
@@ -364,6 +381,7 @@ export function OnboardingDemoSaveSheet({
           {demoStage === 3 ? "Simpan ke Resep" : "Pilih folder Resep"}
         </NeoButton>
       </View>
+      </ScrollView>
     </Animated.View>
   );
 }
@@ -463,7 +481,14 @@ const styles = StyleSheet.create({
     color: "#000000",
   },
   saveDemoSheet: {
-    minHeight: 380,
+    flexShrink: 1,
+  },
+  saveDemoScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  saveDemoScrollContent: {
+    paddingBottom: 6,
   },
   urlBox: {
     flexDirection: "row",

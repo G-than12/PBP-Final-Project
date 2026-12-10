@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { Animated, Platform, StyleProp, ViewStyle } from "react-native";
+import { Animated, Platform, StyleProp, View, ViewStyle } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 interface ScreenEntranceProps {
@@ -10,8 +10,8 @@ interface ScreenEntranceProps {
 }
 
 /**
- * Animasi masuk layar agar transisi rute tetap terasa mulus di Web
- * (di mana NativeStackView hanya mengganti display flex/none) maupun native.
+ * Animasi masuk layar untuk Web (di mana NativeStackView hanya mengganti display flex/none).
+ * Di native, NativeStack sudah menjalankan animasi transisi hardware secara langsung agar tidak dobel/nyandet.
  */
 export function ScreenEntrance({
   children,
@@ -19,56 +19,55 @@ export function ScreenEntrance({
   variant = "slide_right",
   triggerKey,
 }: ScreenEntranceProps) {
-  const anim = useRef(new Animated.Value(0)).current;
+  const isWeb = Platform.OS === "web";
+  const anim = useRef(new Animated.Value(isWeb ? 0 : 1)).current;
 
   const playEntrance = useCallback(() => {
+    if (!isWeb) return;
     anim.setValue(0);
     Animated.spring(anim, {
       toValue: 1,
       tension: 78,
       friction: 9,
-      useNativeDriver: Platform.OS !== "web",
+      useNativeDriver: false,
     }).start();
-  }, [anim]);
+  }, [anim, isWeb]);
 
   useFocusEffect(
     useCallback(() => {
-      playEntrance();
-    }, [playEntrance])
+      if (isWeb) {
+        playEntrance();
+      }
+    }, [isWeb, playEntrance])
   );
 
   useEffect(() => {
-    if (triggerKey !== undefined) {
+    if (isWeb && triggerKey !== undefined) {
       playEntrance();
     }
-  }, [triggerKey, playEntrance]);
+  }, [isWeb, triggerKey, playEntrance]);
+
+  if (!isWeb) {
+    return <View style={[{ flex: 1 }, style]}>{children}</View>;
+  }
 
   const transform =
     variant === "fade"
       ? []
-      : Platform.OS === "web"
-      ? variant === "slide_up"
-        ? [
-            {
-              translateY: anim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [24, 0],
-              }),
-            },
-          ]
-        : [
-            {
-              translateX: anim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [32, 0],
-              }),
-            },
-          ]
-      : [
+      : variant === "slide_up"
+      ? [
           {
             translateY: anim.interpolate({
               inputRange: [0, 1],
-              outputRange: [10, 0],
+              outputRange: [24, 0],
+            }),
+          },
+        ]
+      : [
+          {
+            translateX: anim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [32, 0],
             }),
           },
         ];

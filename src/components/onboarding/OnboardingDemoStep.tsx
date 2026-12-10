@@ -10,6 +10,7 @@ import {
   Easing,
 } from "react-native";
 import Svg, { Defs, LinearGradient, Stop, Rect } from "react-native-svg";
+import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Share2, ArrowDown, Clock } from "lucide-react-native";
@@ -227,7 +228,6 @@ export function OnboardingDemoStep({
       <OnboardingDemoSuccess
         step={step}
         isDark={isDark}
-        animatedSlideStyle={animatedSlideStyle}
         successAnim={successAnim}
         onSkip={onSkip}
         onNext={onNext}
@@ -238,6 +238,7 @@ export function OnboardingDemoStep({
 
   return (
     <SafeAreaView style={[styles.container, styles.demoBg]}>
+      <StatusBar style="light" />
       <OnboardingHeader
         step={step}
         darkSurface

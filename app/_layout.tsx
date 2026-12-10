@@ -107,11 +107,11 @@ export default function RootLayout() {
             <Stack.Screen name="onboarding" options={{ animation: "fade", animationDuration: 250 }} />
             <Stack.Screen name="auth" options={{ animation: "slide_from_bottom", animationDuration: 280 }} />
             <Stack.Screen name="home" options={{ animation: "fade", animationDuration: 220 }} />
-            <Stack.Screen name="search" options={{ animation: "fade_from_bottom", animationDuration: 260 }} />
+            <Stack.Screen name="search" options={{ animation: "slide_from_right", animationDuration: 260 }} />
             <Stack.Screen name="focus" options={{ animation: "slide_from_bottom", animationDuration: 300 }} />
-            <Stack.Screen name="collection/[id]" options={{ animation: "slide_from_right", animationDuration: 280 }} />
-            <Stack.Screen name="link/[id]" options={{ animation: "slide_from_right", animationDuration: 280 }} />
-            <Stack.Screen name="calendar" options={{ animation: "slide_from_right", animationDuration: 280 }} />
+            <Stack.Screen name="collection/[id]" options={{ animation: "slide_from_right", animationDuration: 260 }} />
+            <Stack.Screen name="link/[id]" options={{ animation: "slide_from_right", animationDuration: 260 }} />
+            <Stack.Screen name="calendar" options={{ animation: "slide_from_right", animationDuration: 260 }} />
             <Stack.Screen name="settings/index" options={{ animation: "slide_from_right", animationDuration: 260 }} />
             <Stack.Screen name="settings/cloud-sync" options={{ animation: "slide_from_right", animationDuration: 260 }} />
             <Stack.Screen name="settings/backup" options={{ animation: "slide_from_right", animationDuration: 260 }} />

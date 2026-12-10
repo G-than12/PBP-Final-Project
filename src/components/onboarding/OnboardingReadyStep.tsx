@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Animated } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Share2,
@@ -68,6 +69,7 @@ export function OnboardingReadyStep({
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar style={isDark ? "light" : "dark"} />
       <OnboardingHeader
         step={step}
         showSkip={false}
@@ -164,11 +166,13 @@ export function OnboardingReadyStep({
             {isProcessing ? "Menyiapkan SimpanIn..." : "Mulai Gunakan SimpanIn"}
           </NeoButton>
 
-          <OnboardingPaginationDots
-            currentStep={step}
-            onSelectStep={onSelectStep}
-            isDark={isDark}
-          />
+          <View style={styles.dotsCenterWrap}>
+            <OnboardingPaginationDots
+              currentStep={step}
+              onSelectStep={onSelectStep}
+              isDark={isDark}
+            />
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -282,6 +286,9 @@ const styles = StyleSheet.create({
     width: "100%",
     marginTop: 14,
     gap: 8,
+    alignItems: "stretch",
+  },
+  dotsCenterWrap: {
     alignItems: "center",
   },
   startAppBtn: {

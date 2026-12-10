@@ -13,6 +13,7 @@ import {
   type ViewStyle,
   useWindowDimensions,
 } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Check, RotateCcw } from "lucide-react-native";
@@ -302,6 +303,7 @@ export function OnboardingFocusStep({
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar style={isDark ? "light" : "dark"} />
       <OnboardingHeader
         step={step}
         isDark={isDark}
