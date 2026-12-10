@@ -120,6 +120,18 @@ const originalLoad = NodeModule._load;
 type SupabaseSyncModule = typeof import("../supabaseSync");
 let syncModule: SupabaseSyncModule;
 
+const mockConstants: {
+  appOwnership: string | null;
+  expoVersion: string | null;
+  linkingUri: string | null;
+  expoConfig: { hostUri?: string } | null;
+} = {
+  appOwnership: null,
+  expoVersion: null,
+  linkingUri: null,
+  expoConfig: null,
+};
+
 before(() => {
   NodeModule._load = function patchedLoad(
     request: string,
@@ -129,8 +141,14 @@ before(() => {
     if (request === "react-native") {
       return { Platform: { OS: "ios" } };
     }
+    if (request === "expo-constants") {
+      return {
+        __esModule: true,
+        default: mockConstants,
+      };
+    }
     if (request === "expo-linking") {
-      return { createURL: () => "simpanin://auth" };
+      return { createURL: (p: string) => `simpanin://${p.replace(/^\//, "")}` };
     }
     if (request === "expo-web-browser") {
       return { maybeCompleteAuthSession: () => {}, openAuthSessionAsync: async () => ({ type: "cancel" }) };
@@ -140,6 +158,7 @@ before(() => {
         get isSupabaseConfigured() {
           return mockState.configured;
         },
+        getSupabaseUnavailableMessage: () => "Supabase belum dikonfigurasi.",
         getSupabaseClient: () => (mockState.configured ? makeFakeSupabaseClient() : null),
       };
     }
@@ -369,5 +388,30 @@ describe("supabaseSync", () => {
       "simpanin://auth?code=oauth_only"
     );
     assert.equal(nonRecovery, false);
+  });
+
+  it("builds exp:// redirect URLs inside Expo Go and simpanin://auth in standalone builds", () => {
+    mockConstants.appOwnership = null;
+    mockConstants.expoVersion = null;
+    mockConstants.linkingUri = null;
+    mockConstants.expoConfig = null;
+    assert.equal(syncModule.getAuthRedirectUrl(), "simpanin://auth");
+
+    mockConstants.appOwnership = "expo";
+    mockConstants.linkingUri = "exp://192.168.1.50:8081/--/";
+    assert.equal(
+      syncModule.getAuthRedirectUrl(),
+      "exp://192.168.1.50:8081/--/auth"
+    );
+
+    mockConstants.linkingUri = null;
+    mockConstants.expoConfig = { hostUri: "192.168.1.50:8081" };
+    assert.equal(
+      syncModule.getAuthRedirectUrl(),
+      "exp://192.168.1.50:8081/--/auth"
+    );
+
+    mockConstants.appOwnership = null;
+    mockConstants.expoConfig = null;
   });
 });

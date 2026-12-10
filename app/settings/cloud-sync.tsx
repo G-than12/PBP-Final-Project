@@ -27,7 +27,11 @@ import { ScreenEntrance } from "../../src/components/ui/ScreenEntrance";
 import { safeBack } from "../../src/utils/navigation";
 import { getErrorMessage } from "../../src/utils/errors";
 import { showNeoToast } from "../../src/store/useToastStore";
-import { getConfiguredSupabaseUrl, isSupabaseConfigured } from "../../src/lib/supabase";
+import {
+  getConfiguredSupabaseUrl,
+  getSupabaseUnavailableMessage,
+  isSupabaseConfigured,
+} from "../../src/lib/supabase";
 import { runFullCloudSync } from "../../src/services/cloudSyncCoordinator";
 import { useSupabaseAccount } from "../../src/hooks/useSupabaseAccount";
 import {
@@ -107,7 +111,7 @@ export default function CloudSyncScreen() {
   const handleManualSync = () => {
     if (!isSupabaseConfigured) {
       showNeoToast({
-        message: "Konfigurasi cloud (.env) belum diisi",
+        message: getSupabaseUnavailableMessage(),
         tone: "warning",
         durationMs: 3200,
       });
@@ -183,7 +187,7 @@ export default function CloudSyncScreen() {
                     { color: theme.textMuted, marginTop: 4 },
                   ]}
                 >
-                  Tambahkan konfigurasi cloud di file .env untuk mengaktifkan login & sinkronisasi antar perangkat.
+                  {getSupabaseUnavailableMessage()}
                 </Text>
               </NeoCard>
             ) : user ? (

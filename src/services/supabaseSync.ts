@@ -1,8 +1,13 @@
 import { Platform } from "react-native";
+import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { Collection, SavedItem, AppSettings, SyncTombstone } from "../types/models";
-import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
+import {
+  getSupabaseClient,
+  getSupabaseUnavailableMessage,
+  isSupabaseConfigured,
+} from "../lib/supabase";
 import { getErrorCode, getErrorMessage } from "../utils/errors";
 import {
   RemoteCollectionRecord,
@@ -276,7 +281,7 @@ export async function signInWithSupabase(
 ): Promise<SupabaseUserInfo> {
   const client = getSupabaseClient();
   if (!client) {
-    throw new Error("Supabase belum dikonfigurasi di file .env.");
+    throw new Error(getSupabaseUnavailableMessage());
   }
   const { data, error } = await client.auth.signInWithPassword({
     email: email.trim(),
@@ -325,7 +330,7 @@ export async function completeOAuthSessionFromUrl(
 
   const client = getSupabaseClient();
   if (!client) {
-    throw new Error("Supabase belum dikonfigurasi di file .env.");
+    throw new Error(getSupabaseUnavailableMessage());
   }
 
   if (parsed.code) {
@@ -356,6 +361,35 @@ export async function completeOAuthSessionFromUrl(
   return null;
 }
 
+export function getAuthRedirectUrl(options?: {
+  fromOnboarding?: boolean;
+}): string {
+  const querySuffix = options?.fromOnboarding ? "?from=onboarding" : "";
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return `${window.location.origin}/auth${querySuffix}`;
+  }
+
+  const isExpoGo =
+    Constants?.appOwnership === "expo" || Boolean(Constants?.expoVersion);
+
+  if (isExpoGo) {
+    const linkingUri = Constants.linkingUri;
+    if (linkingUri && /^exps?:\/\//i.test(linkingUri)) {
+      const base = linkingUri.replace(/\/+$/, "");
+      return base.endsWith("/--") ? `${base}/auth` : `${base}/--/auth`;
+    }
+    const hostUri = Constants.expoConfig?.hostUri;
+    if (hostUri) {
+      const cleanHost = hostUri
+        .replace(/^https?:\/\//i, "")
+        .replace(/\/+$/, "");
+      return `exp://${cleanHost}/--/auth`;
+    }
+  }
+
+  return Linking.createURL("auth");
+}
+
 export async function signInWithGoogleSupabase(options?: {
   fromOnboarding?: boolean;
 }): Promise<
@@ -365,14 +399,13 @@ export async function signInWithGoogleSupabase(options?: {
 > {
   const client = getSupabaseClient();
   if (!client) {
-    throw new Error("Supabase belum dikonfigurasi di file .env.");
+    throw new Error(getSupabaseUnavailableMessage());
   }
 
   markOAuthFlowInitiated();
+  const redirectTo = getAuthRedirectUrl(options);
 
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    const querySuffix = options?.fromOnboarding ? "?from=onboarding" : "";
-    const redirectTo = `${window.location.origin}/auth${querySuffix}`;
     const { error } = await client.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -389,7 +422,6 @@ export async function signInWithGoogleSupabase(options?: {
     return { status: "redirecting" };
   }
 
-  const redirectTo = Linking.createURL("/auth");
   const { data, error } = await client.auth.signInWithOAuth({
     provider: "google",
     options: {
@@ -411,6 +443,11 @@ export async function signInWithGoogleSupabase(options?: {
 
   const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (authResult.type !== "success" || !authResult.url) {
+    const existingUser = await getCurrentSupabaseUser().catch(() => null);
+    if (existingUser) {
+      clearOAuthFlowInitiated();
+      return { status: "signed_in", user: existingUser };
+    }
     clearOAuthFlowInitiated();
     return { status: "cancelled" };
   }
@@ -428,7 +465,7 @@ export async function signUpWithSupabase(
 ): Promise<{ user: SupabaseUserInfo | null; needsEmailConfirmation: boolean }> {
   const client = getSupabaseClient();
   if (!client) {
-    throw new Error("Supabase belum dikonfigurasi di file .env.");
+    throw new Error(getSupabaseUnavailableMessage());
   }
   const { data, error } = await client.auth.signUp({
     email: email.trim(),

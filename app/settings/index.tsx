@@ -11,7 +11,6 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
-  Sparkles,
   Cloud,
   HardDriveDownload,
   BookOpen,
@@ -77,20 +76,13 @@ export default function SettingsMainScreen() {
   const resetToCleanDatabase = useSimpanInStore(
     (state) => state.resetToCleanDatabase
   );
-  const loadSampleDemoData = useSimpanInStore(
-    (state) => state.loadSampleDemoData
-  );
 
   const stats = useCollectionStats();
   const { accountUser, isCheckingAccount, signOutAccount } =
     useSupabaseAccount();
 
-  const isDevEnvironment = typeof __DEV__ !== "undefined" && __DEV__;
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
-  const [devToolsUnlocked, setDevToolsUnlocked] = useState(isDevEnvironment);
-  const [versionTapCount, setVersionTapCount] = useState(0);
 
   const theme = isDark ? THEME_DARK : THEME_LIGHT;
 
@@ -158,35 +150,6 @@ export default function SettingsMainScreen() {
       durationMs: 3200,
     });
   }, [resetToCleanDatabase]);
-
-  const handleConfirmLoadDemo = useCallback(() => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    loadSampleDemoData();
-    setShowDemoConfirm(false);
-    showNeoToast({
-      message: "Data demo (Resep, Ide Rumah, Liburan) dimuat",
-      tone: "success",
-      durationMs: 3200,
-    });
-  }, [loadSampleDemoData]);
-
-  const handleVersionTap = useCallback(() => {
-    if (devToolsUnlocked) return;
-    const nextCount = versionTapCount + 1;
-    if (nextCount >= 5) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setDevToolsUnlocked(true);
-      setVersionTapCount(0);
-      showNeoToast({
-        message: "Mode Pengembang & Data Contoh diaktifkan",
-        tone: "info",
-        durationMs: 2600,
-      });
-    } else {
-      Haptics.selectionAsync();
-      setVersionTapCount(nextCount);
-    }
-  }, [devToolsUnlocked, versionTapCount]);
 
   const backupSubtitle = lastBackupDate
     ? (() => {
@@ -446,20 +409,6 @@ export default function SettingsMainScreen() {
             />
           </SettingsSection>
 
-          {devToolsUnlocked && (
-            <SettingsSection title="PENGEMBANG & DEMO" theme={theme}>
-              <SettingsRowCard
-                icon={<Sparkles size={20} color="#000000" />}
-                iconBg="#FFE7A3"
-                title="Muat Data Contoh"
-                subtitle="Isi koleksi & link contoh untuk pengujian"
-                theme={theme}
-                showChevron
-                onPress={() => setShowDemoConfirm(true)}
-              />
-            </SettingsSection>
-          )}
-
           {/* Footer Brand */}
           <View style={styles.footerContainer}>
             <SimpanInMascot size={64} />
@@ -469,18 +418,9 @@ export default function SettingsMainScreen() {
             <Text style={[styles.appTagline, { color: theme.textMuted }]}>
               Simpan sekali. Temukan kapan saja.
             </Text>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={handleVersionTap}
-              accessibilityRole="button"
-              accessibilityLabel="Versi aplikasi SimpanIn 2.0.0"
-            >
-              <Text
-                style={[styles.versionLabel, { color: theme.textSecondary }]}
-              >
-                Versi 2.0.0 (Local-First Architecture)
-              </Text>
-            </TouchableOpacity>
+            <Text style={[styles.versionLabel, { color: theme.textSecondary }]}>
+              Versi 2.0.0 (Local-First Architecture)
+            </Text>
           </View>
         </ScrollView>
       </ScreenEntrance>
@@ -494,16 +434,6 @@ export default function SettingsMainScreen() {
         isDestructive
         onConfirm={handleConfirmReset}
         onCancel={() => setShowResetConfirm(false)}
-      />
-
-      <NeoConfirmModal
-        visible={showDemoConfirm}
-        title="Muat data contoh?"
-        message="Aplikasi akan menambahkan koleksi contoh (Resep, Rumah, Liburan) beserta link sampel untuk dicoba."
-        confirmText="Muat Data"
-        cancelText="Batal"
-        onConfirm={handleConfirmLoadDemo}
-        onCancel={() => setShowDemoConfirm(false)}
       />
 
       <SignOutConfirmModal

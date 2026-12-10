@@ -11,6 +11,13 @@ export function getConfiguredSupabaseUrl(): string | null {
   return supabaseUrl || null;
 }
 
+export function getSupabaseUnavailableMessage(): string {
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
+    return "Konfigurasi layanan cloud (.env) belum terbaca. Restart Expo lalu coba lagi.";
+  }
+  return "Layanan sinkronisasi cloud belum aktif di build aplikasi ini. Kamu tetap bisa menggunakan SimpanIn secara lokal.";
+}
+
 const ssrSafeAuthStorage = {
   getItem: async (key: string) => {
     if (Platform.OS === "web" && typeof window === "undefined") {
