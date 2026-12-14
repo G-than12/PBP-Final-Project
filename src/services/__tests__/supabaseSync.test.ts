@@ -122,11 +122,13 @@ let syncModule: SupabaseSyncModule;
 
 const mockConstants: {
   appOwnership: string | null;
+  executionEnvironment: string | null;
   expoVersion: string | null;
   linkingUri: string | null;
   expoConfig: { hostUri?: string } | null;
 } = {
   appOwnership: null,
+  executionEnvironment: null,
   expoVersion: null,
   linkingUri: null,
   expoConfig: null,
@@ -384,6 +386,13 @@ describe("supabaseSync", () => {
     assert.equal(firstUser?.id, "user_123");
     assert.equal(secondUser?.id, "user_123");
 
+    // Sequential duplicate call (e.g. Linking completes before openAuthSessionAsync returns)
+    const thirdUser = await syncModule.completeOAuthSessionFromUrl(
+      "simpanin://auth?code=pkce_once_123"
+    );
+    assert.equal(mockState.codeExchangeCount, 1);
+    assert.equal(thirdUser?.id, "user_123");
+
     const nonRecovery = await syncModule.applyRecoverySessionFromUrl(
       "simpanin://auth?code=oauth_only"
     );
@@ -392,11 +401,13 @@ describe("supabaseSync", () => {
 
   it("builds exp:// redirect URLs inside Expo Go and simpanin://auth in standalone builds", () => {
     mockConstants.appOwnership = null;
-    mockConstants.expoVersion = null;
+    mockConstants.executionEnvironment = "standalone";
+    mockConstants.expoVersion = "58.0.0";
     mockConstants.linkingUri = null;
-    mockConstants.expoConfig = null;
+    mockConstants.expoConfig = { hostUri: "192.168.1.50:8081" };
     assert.equal(syncModule.getAuthRedirectUrl(), "simpanin://auth");
 
+    mockConstants.executionEnvironment = "storeClient";
     mockConstants.appOwnership = "expo";
     mockConstants.linkingUri = "exp://192.168.1.50:8081/--/";
     assert.equal(
@@ -412,6 +423,8 @@ describe("supabaseSync", () => {
     );
 
     mockConstants.appOwnership = null;
+    mockConstants.executionEnvironment = null;
+    mockConstants.expoVersion = null;
     mockConstants.expoConfig = null;
   });
 });

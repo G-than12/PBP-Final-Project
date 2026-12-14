@@ -21,8 +21,13 @@ import {
 } from "../utils/syncMerge";
 
 const OAUTH_PENDING_KEY = "simpanin_oauth_pending_v1";
+const COMPLETED_CODE_TTL_MS = 2 * 60 * 1000;
 let nativeOAuthFlowPending = false;
 const inflightCodeExchanges = new Map<string, Promise<SupabaseUserInfo | null>>();
+const completedCodeExchanges = new Map<
+  string,
+  { user: SupabaseUserInfo; expiresAt: number }
+>();
 
 function markOAuthFlowInitiated(): void {
   nativeOAuthFlowPending = true;
@@ -296,18 +301,45 @@ async function exchangeCodeForSessionOnce(
   client: NonNullable<ReturnType<typeof getSupabaseClient>>,
   code: string
 ): Promise<SupabaseUserInfo | null> {
+  const now = Date.now();
+  const cached = completedCodeExchanges.get(code);
+  if (cached && cached.expiresAt > now) {
+    return cached.user;
+  }
+  if (cached) {
+    completedCodeExchanges.delete(code);
+  }
+
   const existing = inflightCodeExchanges.get(code);
   if (existing) return existing;
 
   const task = (async (): Promise<SupabaseUserInfo | null> => {
     const { data, error } = await client.auth.exchangeCodeForSession(code);
     if (error) throw error;
+    let resolvedUser: SupabaseUserInfo | null = null;
     if (data.user) {
-      return { id: data.user.id, email: data.user.email || "" };
+      resolvedUser = { id: data.user.id, email: data.user.email || "" };
+    } else {
+      const { data: userData, error: userErr } = await client.auth.getUser();
+      if (!userErr && userData.user) {
+        resolvedUser = { id: userData.user.id, email: userData.user.email || "" };
+      }
     }
-    const { data: userData, error: userErr } = await client.auth.getUser();
-    if (userErr || !userData.user) return null;
-    return { id: userData.user.id, email: userData.user.email || "" };
+    if (resolvedUser) {
+      if (completedCodeExchanges.size >= 20) {
+        const current = Date.now();
+        for (const [key, entry] of completedCodeExchanges.entries()) {
+          if (entry.expiresAt <= current) {
+            completedCodeExchanges.delete(key);
+          }
+        }
+      }
+      completedCodeExchanges.set(code, {
+        user: resolvedUser,
+        expiresAt: Date.now() + COMPLETED_CODE_TTL_MS,
+      });
+    }
+    return resolvedUser;
   })().finally(() => {
     inflightCodeExchanges.delete(code);
   });
@@ -369,8 +401,10 @@ export function getAuthRedirectUrl(options?: {
     return `${window.location.origin}/auth${querySuffix}`;
   }
 
+  const executionEnv = (Constants as { executionEnvironment?: string | null })
+    ?.executionEnvironment;
   const isExpoGo =
-    Constants?.appOwnership === "expo" || Boolean(Constants?.expoVersion);
+    executionEnv === "storeClient" || Constants?.appOwnership === "expo";
 
   if (isExpoGo) {
     const linkingUri = Constants.linkingUri;
@@ -443,6 +477,9 @@ export async function signInWithGoogleSupabase(options?: {
 
   const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (authResult.type !== "success" || !authResult.url) {
+    if (inflightCodeExchanges.size > 0) {
+      await Promise.allSettled(Array.from(inflightCodeExchanges.values()));
+    }
     const existingUser = await getCurrentSupabaseUser().catch(() => null);
     if (existingUser) {
       clearOAuthFlowInitiated();
